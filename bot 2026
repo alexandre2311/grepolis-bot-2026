@@ -1,0 +1,4384 @@
+1-INSTALAR TAMPERMONKEY
+2-COPIE O CODIGO ABAIXO
+3-COLE TAMPERMONKEY E DIVIRTA-SE.
+
+// ==UserScript==
+// @name         GrepoPanel — painel de automação publico
+// @namespace    grepopanel
+// @version      2.4.3
+// @description  bot para Grepolis/BY NASAKi
+// @author       tu
+// @match        https://*.grepolis.com/game/*
+// @match        http://*.grepolis.com/game/*
+// @run-at       document-idle
+// @grant        none
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  /* ============================ CONFIG ============================ */
+
+  const CFG = {
+    ver: '2.4.3',
+    storeKey: 'gpx_panel_v1',
+    maxLogs: 500,
+    bootTimeout: 90000,
+    buildCooldown: 5 * 60 * 1000,
+    sniperMargin: 3000,
+    shot: 'https://4.bp.blogspot.com/-03NmKAT-tZI/Ud1bRfpamNI/AAAAAAAABpw/fdGC05Lp4Q8/s1600/6571_browser_abr07_1.jpg'
+  };
+
+  const ARES = { god: 'ares', favorCost: 100, maxFury: 5000, minTroops: 50 };
+
+  const BUILD_LABEL = {
+    main: 'Senado', storage: 'Armazém', farm: 'Fazenda', academy: 'Academia', temple: 'Templo',
+    barracks: 'Quartel', docks: 'Porto', market: 'Mercado', hide: 'Esconderijo',
+    lumber: 'Serração', stoner: 'Pedreira', ironer: 'Mina de prata', wall: 'Muralha'
+  };
+  const BUILD_KEYS = Object.keys(BUILD_LABEL);
+
+  const RES_LABEL = {
+    town_guard: 'Guarda da cidade', meteorology: 'Meteorologia', espionage: 'Espionagem',
+    booty: 'Pilhagem', pottery: 'Cerâmica', architecture: 'Arquitetura',
+    building_crane: 'Guindaste de construção', shipwright: 'Construtor naval',
+    colonize_ship: 'Colonização', plow: 'Arado', bireme: 'Birreme', ram: 'Aríete',
+    cartography: 'Cartografia', mathematics: 'Matemática', conscription: 'Conscrição',
+    fortification: 'Fortificação', archery: 'Tiro com arco', hoplite: 'Falange',
+    cavalry: 'Cavalaria', catapult: 'Catapulta', diplomacy: 'Diplomacia',
+    berth: 'Doca', breaching: 'Brecha', ramming: 'Abalroamento'
+  };
+  const RES_DEFAULT = ['town_guard', 'meteorology', 'espionage', 'booty', 'pottery',
+    'architecture', 'building_crane', 'shipwright', 'colonize_ship', 'plow'];
+
+  const UNIT_LABEL = {
+    sword: 'Espadachins', archer: 'Arqueiros', hoplite: 'Hoplitas', slinger: 'Fundibulários',
+    rider: 'Cavaleiros', chariot: 'Carros de guerra', catapult: 'Catapultas',
+    small_transporter: 'Transporte pequeno', big_transporter: 'Transporte grande',
+    bireme: 'Birremes', trireme: 'Trirremes', attack_ship: 'Navios de fogo',
+    demolition_ship: 'Navios de aríete', colonize_ship: 'Nau de colonização',
+    minotaur: 'Minotauros', manticore: 'Manticoras', zyklop: 'Ciclopes', harpy: 'Harpias',
+    medusa: 'Medusas', centaur: 'Centauros', pegasus: 'Pégasos', cerberus: 'Cérberos',
+    fury: 'Fúrias', griffin: 'Grifos', calydonian_boar: 'Javalis da Calidónia',
+    satyr: 'Sátiros', spartoi: 'Espartos', ladon: 'Ladões', sea_monster: 'Monstros marinhos',
+    siren: 'Sereias', godsent: 'Enviados divinos'
+  };
+
+  const LAND_UNITS = ['sword', 'archer', 'hoplite', 'slinger', 'rider', 'chariot', 'catapult'];
+  const NAVAL_UNITS = ['small_transporter', 'bireme', 'trireme', 'attack_ship',
+    'big_transporter', 'demolition_ship', 'colonize_ship'];
+  const MYTH_GROUND = ['minotaur', 'manticore', 'zyklop', 'harpy', 'medusa', 'centaur',
+    'cerberus', 'fury', 'griffin', 'calydonian_boar', 'satyr', 'spartoi', 'ladon',
+    'pegasus', 'godsent'];
+  const MYTH_NAVAL = ['sea_monster', 'siren'];
+  const UNIT_KEYS = [...LAND_UNITS, ...NAVAL_UNITS, ...MYTH_GROUND, ...MYTH_NAVAL];
+
+  const GROUND_ORDER = ['catapult', 'sword', 'archer', 'hoplite', 'slinger', 'rider', 'chariot'];
+  const NAVAL_ORDER = ['small_transporter', 'bireme', 'trireme', 'attack_ship',
+    'big_transporter', 'demolition_ship', 'colonize_ship'];
+
+  const MYTH_GOD = {
+    minotaur: 'zeus', manticore: 'zeus', zyklop: 'poseidon', sea_monster: 'poseidon',
+    centaur: 'athena', pegasus: 'athena', harpy: 'hera', medusa: 'hera',
+    cerberus: 'hades', fury: 'hades', griffin: 'artemis', calydonian_boar: 'artemis',
+    satyr: 'aphrodite', siren: 'aphrodite', ladon: 'ares', spartoi: 'ares'
+  };
+
+  const RECRUIT_BLOCK_MS = 60 * 1000;
+  const RECRUIT_TICK = 20;
+  const RES_ERR_RE = /recurs|ressourc|resource|popula|bevölk|capacit|storage|armaz|lager|cheio|full|volk/i;
+  const QUEUE_RE = /fila|queue|schlange|voll|cheia|completa|limite/i;
+
+  const TZ_OPTIONS = [
+    ['local', 'Automático (computador)'],
+    ['America/Argentina/Buenos_Aires', 'Argentina'],
+    ['America/Sao_Paulo', 'Brasil — São Paulo/Brasília'],
+    ['America/Manaus', 'Brasil — Manaus'],
+    ['Europe/Lisbon', 'Portugal — Lisboa'],
+    ['Europe/Madrid', 'Espanha — Madrid'],
+    ['UTC', 'UTC']
+  ];
+
+  const DEFAULTS = {
+    open: false,
+    x: 120,
+    y: 60,
+    tab: 'inicio',
+    module: 'farm',
+    farm: {
+      timing: 300000,
+      percent: 1,
+      gui: false,
+      minWood: 0, minStone: 0, minIron: 0,
+      maxTowns: 0
+    },
+    culture: {
+      festival: false, triumph: false, theater: false, single: true,
+      interval: 45, jitter: 12, maxPerCycle: 10,
+      festAcademy: 30, festWood: 15000, festStone: 18000, festIron: 15000,
+      theaWood: 10000, theaStone: 12000, theaIron: 10000,
+      minKp: 300
+    },
+    recruit: {
+      towns: {}, sel: 0, interval: RECRUIT_TICK, jitter: 5, maxOrders: 5
+    },
+    bootcamp: { useDef: false, interval: 4000 },
+    caves: {
+      mode: 'smart', minHide: 10,
+      dripAmount: 1000, dripInterval: 1,
+      slowAmount: 1000, slowInterval: 50,
+      storeAmount: 10000, fixedTrigger: 15000,
+      silverThreshold: 90, silverPct: 10, smartInterval: 5
+    },
+    sniper: { timezone: 'America/Argentina/Buenos_Aires', scheduled: [] },
+    discord: { webhook: '', guardian: 15 },
+    ares: { townId: '', interval: 2000 },
+    colono: { targetTownId: '', interval: 5 },
+    build: { towns: {}, interval: 5000, sel: 0 },
+    research: { order: RES_DEFAULT.slice(), interval: 30 },
+    enabled: {}
+  };
+
+  const noop = () => { };
+
+  const clone = (o) => (typeof structuredClone === 'function'
+    ? structuredClone(o)
+    : JSON.parse(JSON.stringify(o)));
+
+  const state = deepMerge(clone(DEFAULTS), load());
+  const timers = {};
+  const logs = [];
+  let problemCount = 0;
+  let onlyProblems = false;
+
+  /* ============================ UTILS ============================ */
+
+  function deepMerge(a, b) {
+    for (const k in b) {
+      if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) {
+        a[k] = deepMerge(a[k] || {}, b[k]);
+      } else a[k] = b[k];
+    }
+    return a;
+  }
+  function load() { try { return JSON.parse(localStorage.getItem(CFG.storeKey)) || {}; } catch { return {}; } }
+  function save() { try { localStorage.setItem(CFG.storeKey, JSON.stringify(state)); } catch { } }
+  function el(tag, attrs = {}, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k === 'html') n.innerHTML = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v);
+    }
+    kids.flat().forEach(k => k != null && n.append(k));
+    return n;
+  }
+  const rnd = (a, b) => Math.floor(Math.random() * (b - a + 1)) + a;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const sleepGauss = (mean, sd) => new Promise(r => {
+    let u = 0, v = 0;
+    while (!u) u = Math.random();
+    while (!v) v = Math.random();
+    const n = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    r(Math.max(50, n * sd + mean));
+  });
+  const now = () => new Date().toLocaleTimeString('pt-PT');
+  const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  const fmt = n => (n >= 1000 ? `${Math.round(n / 100) / 10}k` : String(Math.round(n)));
+
+  function log(msg, type = 0, problem = false) {
+    const types = ['Painel', 'Farm', 'Cultura', 'Recruta', 'Construção', 'Intel', 'Investigação', 'Erro', 'Acamp.', 'Grutas', 'Sniper', 'Discord', 'Ares', 'Colono'];
+    if (logs.length >= CFG.maxLogs) logs.shift();
+    const line = { t: now(), msg, type: types[type] || 'Painel', problem };
+    logs.push(line);
+    if (problem) problemCount++;
+    renderConsole();
+    console.log(`[GPX][${line.type}] ${msg}`);
+  }
+
+  /* ============================ API ============================ */
+
+  const G = () => (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window);
+
+  function gameReady() {
+    const w = G();
+    return !!(w.Game && w.Game.csrfToken && w.ITowns && w.ITowns.towns && Object.keys(w.ITowns.towns).length);
+  }
+
+  function csrf() { return G().Game.csrfToken; }
+  function townId() { return G().Game.townId; }
+  function ownTowns() { return Object.values(G().ITowns.towns || {}); }
+  function base(path, params) {
+    const q = Object.assign({}, params, { h: csrf() });
+    const qs = Object.entries(q).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+    return `${location.protocol}//${document.domain}${path}?${qs}`;
+  }
+
+  function ajax(url, payload, method = 'POST') {
+    return new Promise((resolve, reject) => {
+      G().$.ajax({
+        url, method, dataType: 'json',
+        data: payload ? { json: JSON.stringify(payload) } : undefined,
+        success: resolve,
+        error: (xhr) => reject(new Error(`${xhr.status} ${url.split('?')[0]}`))
+      });
+    });
+  }
+
+  function gpPost(endpoint, action, data) {
+    const w = G();
+    if (w.gpAjax?.ajaxPost) {
+      return new Promise(res => w.gpAjax.ajaxPost(endpoint, action, data, false, (resp) => res(resp)));
+    }
+    return ajax(base('/game/' + endpoint, { town_id: data.town_id || townId(), action }), data);
+  }
+
+  function gpGet(endpoint, action, data) {
+    const w = G();
+    if (w.gpAjax?.ajaxGet) {
+      return new Promise(res => w.gpAjax.ajaxGet(endpoint, action, data, false, (resp) => res(resp)));
+    }
+    return ajax(base('/game/' + endpoint, { town_id: townId(), action, ...data }), null, 'GET');
+  }
+
+  function townUnits(town) {
+    try {
+      const u = town.units();
+      if (!u) return {};
+      return u.attributes ? { ...u.attributes } : { ...u };
+    } catch { return {}; }
+  }
+
+  function townSupport(town) {
+    try {
+      const s = town.unitsSupport();
+      if (!s) return {};
+      return s.attributes ? { ...s.attributes } : { ...s };
+    } catch { return {}; }
+  }
+
+  function townBuildings(town) {
+    try {
+      if (town.getBuildings) return town.getBuildings().attributes || {};
+      return town.buildings().attributes || {};
+    } catch { return {}; }
+  }
+
+  function unitName(u) { return UNIT_LABEL[u] || u; }
+
+  /* ---- dados do jogador ---- */
+
+  function playerName() {
+    try { return G().Game?.player_name || '—'; } catch { return '—'; }
+  }
+
+  function playerAlliance() {
+    try {
+      const w = G();
+      let aid = w.Game?.alliance_id;
+      if (!aid) {
+        const pid = w.Game?.player_id;
+        const p = pid != null ? w.MM?.getModelByNameAndPlayerId?.('Player') : null;
+        aid = p?.getAllianceId?.();
+      }
+      if (!aid) return 'Sem aliança';
+      const name = w.MM?.getModels?.()?.Alliance?.[aid]?.getName?.() || w.Game?.alliance_name;
+      return name || 'Sem aliança';
+    } catch { return 'Sem aliança'; }
+  }
+
+  function playerWorld() {
+    try {
+      const w = G();
+      const id = w.Game?.world_id || w.Game?.worldId || location.hostname;
+      const speed = w.Game?.speed;
+      return speed ? `${id} (speed x${speed})` : String(id);
+    } catch { return '—'; }
+  }
+
+  const API = {
+    celebrate: (t, type) =>
+      ajax(base('/game/building_place', { town_id: t, action: 'start_celebration' }), {
+        celebration_type: type, town_id: t, nl_init: true
+      }),
+
+    celebrateAll: (type) =>
+      ajax(base('/game/town_overviews', { town_id: townId(), action: 'start_all_celebrations' }), {
+        celebration_type: type, nl_init: true
+      }),
+
+    recruit: (t, unit, count) =>
+      ajax(base('/game/building_barracks', { town_id: t, action: 'build' }), {
+        units: { [unit]: count }, town_id: t, nl_init: true
+      }),
+
+    recruitAt: (t, building, unit, count) =>
+      gpPost('building_' + building, 'build', {
+        unit_id: unit, amount: count, town_id: parseInt(t, 10)
+      }),
+
+    switchTown: (t) => ajax(base('/game/index', { town_id: t, action: 'switch_town' }), null, 'GET')
+  };
+
+  /* ============================ CSS ============================ */
+
+  const CSS = `
+#gpx-panel{position:fixed;z-index:99998;width:min(880px,94vw);font:12px/1.4 Verdana,Tahoma,sans-serif;color:#3b2a12;
+ background:linear-gradient(#f4ead1,#e6d7b4);border:2px solid #7a5b23;border-radius:5px;
+ box-shadow:0 12px 40px rgba(0,0,0,.55),inset 0 0 0 1px #fff8e6;overflow:hidden;user-select:none}
+#gpx-panel.gpx-hidden{display:none}
+#gpx-title{display:flex;align-items:center;gap:10px;height:34px;padding:0 8px;
+ background:linear-gradient(#4a3620,#2c1f10);border-bottom:1px solid #1a1208;color:#f6e3bd;cursor:move}
+#gpx-title .gpx-logo{font-weight:700;letter-spacing:.4px;text-shadow:0 1px 0 #000}
+#gpx-pill{padding:2px 10px;border-radius:10px;background:#5a4a33;border:1px solid #241a0d;
+ font-size:11px;color:#d9c9a6}
+#gpx-pill.on{background:#3f6b2b;color:#e9f7dd;border-color:#213a15}
+#gpx-tabs{display:flex;flex:1;gap:2px;margin-left:8px;overflow:hidden}
+.gpx-tab{padding:4px 11px;font-size:11px;font-weight:700;color:#f0dcb6;cursor:pointer;
+ background:linear-gradient(#5c452a,#3b2a15);border:1px solid #241a0d;border-radius:3px 3px 0 0;
+ text-shadow:0 1px 0 #000;white-space:nowrap}
+.gpx-tab:hover{background:linear-gradient(#715538,#4b361d)}
+.gpx-tab.active{background:linear-gradient(#f6ead0,#e2d2ac);color:#3b2a12;text-shadow:none}
+#gpx-title .gpx-btn{width:22px;height:22px;line-height:20px;text-align:center;font-weight:700;
+ background:linear-gradient(#7d6034,#4b3719);border:1px solid #241a0d;border-radius:3px;
+ color:#f6e3bd;cursor:pointer;flex:0 0 auto}
+#gpx-title .gpx-btn:hover{filter:brightness(1.18)}
+#gpx-body{display:flex;height:min(520px,70vh);background:#efe4c8}
+#gpx-side{width:190px;overflow-y:auto;border-right:1px solid #bda877;background:linear-gradient(#f7efda,#e7d8b6)}
+.gpx-mod{padding:7px 9px;border-bottom:1px solid #d6c49b;cursor:pointer;position:relative}
+.gpx-mod:hover{background:#fbf6e6}
+.gpx-mod.active{background:#fdfaf0;box-shadow:inset 3px 0 0 #b8912f}
+.gpx-mod .gpx-mname{font-weight:700;color:#43300f;display:flex;align-items:center;gap:6px}
+.gpx-mod .gpx-mname:before{content:'';width:8px;height:8px;border-radius:50%;background:#8e7b55;flex:0 0 auto}
+.gpx-mod.on .gpx-mname:before{background:#4d8a2a;box-shadow:0 0 6px #7cc24a}
+.gpx-mod.premium .gpx-mname:before{background:#c19a2a}
+.gpx-mod .gpx-mdesc{font-size:10px;color:#7a6a4c;margin-left:14px}
+#gpx-main{flex:1;overflow-y:auto;padding:10px 12px;background:#efe4c8}
+.gpx-h{background:linear-gradient(#6f93c4,#41618f);color:#fff;font-weight:700;padding:3px 8px;
+ border:1px solid #2e476b;border-radius:2px;text-shadow:0 1px 0 #1d2e46;margin:10px 0 6px}
+.gpx-h:first-child{margin-top:0}
+.gpx-row{background:#fdf8ea;border:1px solid #cdb992;border-radius:2px;padding:6px 8px;margin-bottom:6px;
+ display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gpx-note{background:#fff6dd;border:1px solid #e0c98a;border-radius:2px;padding:5px 8px;color:#7a5c14;
+ font-size:11px;margin-bottom:8px}
+.gpx-lbl{font-size:11px;color:#5c4a2a}
+#gpx-panel select,#gpx-panel input[type=number],#gpx-panel input[type=text]{
+ background:#fffdf5;border:1px solid #b9a273;border-radius:2px;padding:2px 4px;font:11px Verdana;color:#3b2a12}
+#gpx-panel input[type=number]{width:62px}
+.gpx-go{background:linear-gradient(#8fbf5f,#5f8f34);border:1px solid #3d5c1e;color:#fff;font-weight:700;
+ font-size:11px;padding:3px 12px;border-radius:3px;cursor:pointer;text-shadow:0 1px 0 #33501a}
+.gpx-go.stop{background:linear-gradient(#d08a5e,#a45f31);border-color:#6d3a16;text-shadow:0 1px 0 #5c2f10}
+.gpx-go:hover{filter:brightness(1.1)}
+.gpx-mini{background:linear-gradient(#e9dcbb,#d3c096);border:1px solid #a58f63;border-radius:3px;
+ font-size:11px;padding:2px 8px;cursor:pointer;color:#42310f}
+.gpx-mini:hover{filter:brightness(1.06)}
+.gpx-mini.sel{background:linear-gradient(#8fbf5f,#5f8f34);border-color:#3d5c1e;color:#fff;font-weight:700;
+ text-shadow:0 1px 0 #33501a}
+.gpx-stats{background:#f6edd7;border:1px solid #cdb992;border-radius:2px;padding:6px 10px;margin-bottom:6px;
+ display:grid;grid-template-columns:1fr 1fr;gap:3px 12px;font-size:11px;color:#5c4a2a}
+.gpx-stats b{color:#8a6a1e;float:right;font-family:Consolas,monospace}
+.gpx-flog{max-height:82px;overflow-y:auto;background:#0b0b0b;color:#9aa894;border:1px solid #4a3a1d;
+ border-radius:2px;padding:5px 7px;font:10px/1.45 Consolas,monospace;user-select:text}
+.gpx-flog .ok{color:#8bc34a}
+.gpx-flog .er{color:#ef5350}
+.gpx-flog .wa{color:#ffb74d}
+.gpx-bl{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:5px;margin-bottom:6px}
+.gpx-bl-card{background:#fdf8ea;border:1px solid #cdb992;border-radius:2px;padding:4px;text-align:center;font-size:10px}
+.gpx-bl-card .nm{color:#5c4a2a;margin-bottom:2px}
+.gpx-bl-card .lv{font:700 15px Consolas,monospace;color:#2f6b1f;cursor:pointer}
+.gpx-bl-card .lv.up{color:#b8721a}
+.gpx-bl-card .lv.down{color:#b3261e}
+.gpx-bl-card .cur{font:10px Consolas,monospace;color:#7a6a4c;margin-top:1px}
+.gpx-bl-card .ar{display:flex;gap:2px;justify-content:center;margin-top:3px}
+.gpx-bl-card .ar span{flex:1;background:#e9dcbb;border:1px solid #a58f63;border-radius:2px;cursor:pointer;
+ line-height:13px;font-size:10px;user-select:none}
+.gpx-bl-card .ar span:hover{background:#f5ecd4}
+.gpx-ord{display:flex;align-items:center;gap:5px;background:#fdf8ea;border:1px solid #cdb992;
+ border-radius:2px;padding:3px 7px;margin-bottom:3px;font-size:11px}
+.gpx-ord .num{width:16px;color:#8a6a1e;font-weight:700}
+.gpx-ord .nm{flex:1;color:#43300f}
+.gpx-ord .btns{display:flex;gap:2px}
+.gpx-ord .btns span{width:17px;text-align:center;background:#e9dcbb;border:1px solid #a58f63;border-radius:2px;
+ cursor:pointer;font-size:10px;line-height:14px}
+.gpx-ord .btns span:hover{background:#f5ecd4}
+#gpx-console{height:210px;overflow-y:auto;background:#0b0b0b;color:#c9d3c0;
+ font:11px/1.45 Consolas,monospace;padding:6px;border:1px solid #4a3a1d;border-radius:2px;user-select:text}
+#gpx-console .t{color:#6d7d63}
+#gpx-console .e{color:#ff9a7a}
+#gpx-console div{border-bottom:1px solid #141414;padding:1px 0}
+.gpx-consbar{display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:11px;color:#5c4a2a}
+.gpx-count{margin-left:auto;font-size:11px;color:#7a6a4c}
+#gpx-launch{position:fixed;left:8px;bottom:8px;z-index:99997;width:34px;height:34px;border-radius:50%;
+ background:linear-gradient(#8a6a3a,#4e3518);border:2px solid #241a0d;color:#f6e3bd;font-weight:700;
+ cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.5);line-height:30px;text-align:center}
+#gpx-launch:hover{filter:brightness(1.2)}
+.gpx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px}
+.gpx-card{background:#fdf8ea;border:1px solid #cdb992;padding:6px;border-radius:2px;font-size:11px}
+.gpx-card b{color:#43300f}
+.gpx-live{color:#1a4a1a;font-weight:700}
+.gpx-idle{color:#7a5c2a}
+.gpx-bc-box{margin:8px;background:linear-gradient(#f4ead1,#e6d7b4);border:1px solid #7a5b23;
+ border-radius:3px;padding:6px 8px;font:11px Verdana,Tahoma,sans-serif;color:#3b2a12;
+ box-shadow:inset 0 0 0 1px #fff8e6}
+.gpx-bc-title{font-weight:700;cursor:pointer;color:#8a3a16;letter-spacing:.2px}
+.gpx-bc-title.on{color:#2f6b1f}
+.gpx-bc-title:hover{text-decoration:underline}
+.gpx-bc-row{display:flex;gap:4px;margin-top:5px}
+.gpx-cv-mode{border:2px solid rgba(163,128,63,.55);background:rgba(0,0,0,.025);border-radius:4px;
+ padding:6px 9px;margin-bottom:5px;cursor:pointer;font-size:11px;color:#5c4a2a}
+.gpx-cv-mode b{display:block;color:#43300f;margin-bottom:2px;font-size:11.5px}
+.gpx-cv-mode span{font-size:10.5px;color:#7a6a4c}
+.gpx-cv-mode:hover{background:#fbf6e6}
+.gpx-cv-mode.sel{border-color:#3d5c1e;background:#eaf5df;color:#2f5c16}
+.gpx-cv-mode.sel b{color:#2f5c16}
+.gpx-cv-mode.sel span{color:#3f6b2b}
+.gpx-snp-panel{width:100%;box-sizing:border-box;margin-top:10px;padding:10px 12px;border:1px solid #a3803f;
+ border-radius:6px;background:linear-gradient(180deg,rgba(255,246,222,.95),rgba(240,222,180,.8));
+ box-shadow:0 1px 3px rgba(0,0,0,.15);clear:both;font:11px Verdana,Tahoma,sans-serif;color:#3b2a12}
+.gpx-snp-head{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-weight:700;font-size:12px;color:#5a3a0a}
+.gpx-snp-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.gpx-snp-panel input[type=date],.gpx-snp-panel input[type=time]{padding:3px 5px;border-radius:3px;
+ border:1px solid #b8935a;font-size:11px;background:#fffdf5;color:#3b2a12}
+.gpx-snp-tz{font-size:10px;color:#8a6a3a;margin-top:4px}
+.gpx-snp-status{font-size:10.5px;margin-top:5px;color:#5a3a0a}
+.gpx-snp-sep{margin-top:10px;border-top:1px solid rgba(163,128,63,.4);padding-top:8px}
+.gpx-snp-closest{min-height:18px;font-size:11px;color:#5a3a0a}
+.gpx-snp-closest table{width:100%;border-collapse:collapse;font-size:11px}
+.gpx-snp-closest th{color:#7a5a2a;font-size:10px;text-align:left;padding:1px 4px;
+ border-bottom:1px solid rgba(163,128,63,.3)}
+.gpx-snp-closest td{padding:2px 4px}
+.gpx-snp-closest a{color:#5a3a0a;font-weight:700;text-decoration:underline;cursor:pointer}
+.gpx-snp-item{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;
+ margin-bottom:5px;border-radius:6px;font-size:11.5px;background:rgba(0,0,0,.025);
+ border-left:3px solid transparent}
+.gpx-snp-item.next{background:rgba(255,215,130,.25);border-left-color:#c9a227}
+.gpx-snp-badge{padding:2px 8px;border-radius:10px;font-weight:700;font-size:10.5px}
+.gpx-snp-x{cursor:pointer;color:#c0392b;font-weight:700;margin-left:10px;font-size:13px}
+.gpx-pbox{border:1px solid #8a6a2f;background:#f7efd8;border-radius:3px;overflow:hidden;margin-bottom:8px;
+ box-shadow:inset 0 0 0 1px #fff8e6}
+.gpx-pbox-head{background:linear-gradient(#54739f,#31507a);color:#fff;font-weight:700;padding:4px 9px;
+ font-size:12px;text-shadow:0 1px 0 #1d2e46;border-bottom:1px solid #2a4463}
+.gpx-pbox-row{display:flex;align-items:center;padding:3px 9px;border-bottom:1px solid #e0d2ac;font-size:11.5px}
+.gpx-pbox-row:last-child{border-bottom:none}
+.gpx-pbox-row span{width:110px;color:#5c4a2a;flex:0 0 auto}
+.gpx-pbox-row b{color:#2b3f5e;font-weight:700}
+.gpx-shot{display:block;max-width:100%;border:1px solid #a58f63;border-radius:3px;margin-top:6px}
+#gpx-ares-town{width:260px}
+#gpx-cn-target{width:190px}
+#gpx-cn-status{font-size:11px;color:#5a3a0a;margin-bottom:6px}
+.gpx-rc-sec{font-size:10px;color:#8a6a1e;font-weight:700;margin:6px 0 3px;text-transform:uppercase;letter-spacing:.4px}
+.gpx-bl-card.gray{opacity:.45}
+.gpx-bl-card.gray .ar span{pointer-events:none}
+.gpx-quote{background:linear-gradient(#fff8e6,#f3e7c9);border:1px solid #cdb992;border-left:3px solid #b8912f;
+ border-radius:3px;padding:8px 10px;margin:6px 0;font-style:italic;color:#5c4a2a;font-size:11.5px}
+.gpx-quote-sign{margin-top:5px;font-style:normal;font-weight:700;color:#8a3a16;font-size:11px}
+`;
+
+  /* ============================ MÓDULOS ============================ */
+
+  const MODULES = {
+    farm: { name: 'Farm', desc: 'Recolha automática com anti-detecção.', render: paneFarm, start: startFarm, stop: stopFarm },
+    build: { name: 'Construção', desc: 'Alvos por cidade e presets.', render: paneBuild, start: startBuild, stop: stopBuild },
+    recruit: { name: 'Recrutamento', desc: 'Alvos por cidade no quartel e porto.', render: paneRecruit, start: startRecruit, stop: stopRecruit },
+    research: { name: 'Investigação', desc: 'Pesquisa automática na academia.', render: paneResearch, start: startResearch, stop: stopResearch },
+    culture: { name: 'Cultura', desc: 'Festas, triunfos e teatro.', render: paneCulture, start: startCulture, stop: () => stop('culture') },
+    bootcamp: { name: 'Acampamento', desc: 'Ataques e recompensas automáticos.', render: paneBootcamp, start: startBootcamp, stop: stopBootcamp },
+    caves: { name: 'Grutas', desc: 'Guarda prata no esconderijo.', render: paneCaves, start: startCaves, stop: stopCaves },
+    sniper: { name: 'Sniper', desc: 'Chegada cronometrada ao segundo.', render: paneSniper, start: startSniper, stop: stopSniper },
+    discord: { name: 'Discord', desc: 'Alertas de ataque no webhook.', render: paneDiscord, start: startDiscord, stop: stopDiscord },
+    ares: { name: 'Sacrifício Ares', desc: 'Lança o sacrifício a 100 de favor.', render: paneAres, start: startAres, stop: stopAres },
+    colono: { name: 'Colono/Ships', desc: 'Naus e transportes de apoio para a cidade alvo.', render: paneColono, start: startColono, stop: stopColono }
+  };
+
+  /* ============================ PANES ============================ */
+
+  function h(text) { return el('div', { class: 'gpx-h', text }); }
+  function row(...kids) { return el('div', { class: 'gpx-row' }, ...kids); }
+  function note(text) { return el('div', { class: 'gpx-note', text }); }
+  function lbl(text) { return el('span', { class: 'gpx-lbl', text }); }
+  function num(val, on, min = 0) {
+    const i = el('input', { type: 'number', value: val, min: String(min) });
+    i.addEventListener('change', () => on(parseInt(i.value) || min));
+    return i;
+  }
+  function select(opts, val, on) {
+    const s = el('select');
+    opts.forEach(([v, t]) => s.append(el('option', { value: v, text: t })));
+    s.value = String(val);
+    s.addEventListener('change', () => on(s.value));
+    return s;
+  }
+  function toggleBtn(id) {
+    const on = !!state.enabled[id];
+    const b = el('button', { class: 'gpx-go' + (on ? ' stop' : ''), text: on ? 'Parar' : 'Iniciar' });
+    b.addEventListener('click', () => {
+      state.enabled[id] = !state.enabled[id];
+      save();
+      if (state.enabled[id]) MODULES[id].start(); else MODULES[id].stop();
+      render();
+      setPill();
+    });
+    return b;
+  }
+  function chip(label, key, scope = state.culture) {
+    const b = el('button', { class: 'gpx-mini' + (scope[key] ? ' sel' : ''), text: label });
+    b.addEventListener('click', () => { scope[key] = !scope[key]; save(); render(); });
+    return b;
+  }
+  function townPicker(onChange) {
+    const s = el('select');
+    ownTowns().forEach(t => s.append(el('option', { value: t.id, text: t.name })));
+    s.value = String(townId());
+    s.addEventListener('change', () => onChange ? onChange(s.value) : API.switchTown(s.value));
+    return s;
+  }
+  function pboxRow(label, value) {
+    return el('div', { class: 'gpx-pbox-row' },
+      el('span', { text: label }),
+      el('b', { text: value })
+    );
+  }
+
+  /* ---- farm ---- */
+
+  function paneFarm() {
+    const box = el('div', {});
+    box.append(
+      h('Farm automático'),
+      note('Detecta o capitão sozinho. Com capitão usa a recolha múltipla; com Modo GUI simula os cliques reais do separador de aldeias. Sem capitão recolhe cidade a cidade pelo frontend_bridge.'),
+      row(lbl('Intervalo base'),
+        ...[5, 10, 20].map(m => el('button', {
+          class: 'gpx-mini' + (state.farm.timing === m * 60000 ? ' sel' : ''), text: `${m}min`,
+          onclick: () => { state.farm.timing = m * 60000; save(); render(); }
+        }))),
+      row(lbl('Armazenamento'),
+        ...[0.8, 0.9, 1].map(p => el('button', {
+          class: 'gpx-mini' + (state.farm.percent === p ? ' sel' : ''),
+          text: `${Math.round(p * 100)}%`,
+          onclick: () => { state.farm.percent = p; save(); render(); }
+        }))),
+      row(lbl('Modo GUI'), chip('OFF', 'gui', state.farm), chip('ON', 'gui', state.farm)),
+      row(lbl('Mín. madeira'), num(state.farm.minWood, v => { state.farm.minWood = v; save(); }),
+        lbl('pedra'), num(state.farm.minStone, v => { state.farm.minStone = v; save(); }),
+        lbl('prata'), num(state.farm.minIron, v => { state.farm.minIron = v; save(); }),
+        lbl('Máx. cidades'), num(state.farm.maxTowns, v => { state.farm.maxTowns = v; save(); })),
+      el('div', { class: 'gpx-stats' },
+        el('span', {}, 'Estado: ', el('b', { id: 'gpx-farm-state', text: 'Parado' })),
+        el('span', {}, 'Timer: ', el('b', { id: 'gpx-farm-timer', text: '--:--' })),
+        el('span', {}, 'Aldeias: ', el('b', { id: 'gpx-farm-count', text: '0' })),
+        el('span', {}, 'Próxima: ', el('b', { id: 'gpx-farm-next', text: '--' }))),
+      row(toggleBtn('farm'), el('button', { class: 'gpx-mini', text: 'Recolher já', onclick: () => farmClaimOnce() })),
+      h('Registo do farm'),
+      el('div', { class: 'gpx-flog', id: 'gpx-farm-log' }),
+      h('Cidades na lista'),
+      el('div', { class: 'gpx-grid', id: 'gpx-farm-status' })
+    );
+    setTimeout(() => { renderFarmLive(); renderFarmStatus(); }, 0);
+    return box;
+  }
+
+  /* ---- construção ---- */
+
+  function paneBuild() {
+    const sel = state.build.towns[state.build.sel] ? state.build.sel : (ownTowns()[0]?.id || townId());
+    state.build.sel = sel;
+    const box = el('div', {});
+
+    box.append(
+      h('Presets'),
+      note('Aplicam só à cidade escolhida. Senado, armazém, fazenda e recursos ficam no máximo; naval baixa o quartel, terrestre baixa o porto, voador usa a composição própria. Muro fica a 0 em todos.'),
+      row(
+        el('button', { class: 'gpx-mini', text: 'Naval', onclick: () => applyPreset({ barracks: 5, wall: 0 }) }),
+        el('button', { class: 'gpx-mini', text: 'Terrestre', onclick: () => applyPreset({ docks: 5, wall: 0 }) }),
+        el('button', {
+          class: 'gpx-mini', text: 'Voador', onclick: () => applyPreset({
+            main: 25, storage: 35, farm: 45, academy: 31, temple: 20, barracks: 30,
+            docks: 5, market: 15, hide: 10, lumber: 40, stoner: 40, ironer: 40, wall: 0
+          })
+        }),
+        el('button', {
+          class: 'gpx-mini', text: 'Aplicar a todas', onclick: () => {
+            const ov = prompt('Preset JSON para todas as cidades (ex: {"barracks":5,"wall":0})', '{}');
+            if (!ov) return;
+            let parsed;
+            try { parsed = JSON.parse(ov); } catch { return log('JSON inválido', 4, true); }
+            const ids = Object.keys(G().ITowns.towns);
+            ids.forEach(id => { state.build.towns[id] = buildPreset(parsed); });
+            save(); renderBuildStatus(); render();
+            log(`Preset aplicado a ${ids.length} cidade(s)`, 4);
+          }
+        })
+      ),
+      h('Cidade'),
+      row(townPicker(v => { state.build.sel = v; save(); render(); }),
+        el('button', {
+          class: 'gpx-mini' + (state.build.towns[sel] ? ' sel' : ''), text: 'Automatizar esta',
+          onclick: () => toggleTownBuild(sel)
+        }),
+        el('button', { class: 'gpx-mini', text: 'Construir já', onclick: () => buildMain(true) })),
+      el('div', { class: 'gpx-bl', id: 'gpx-bl-grid' }),
+      el('div', { class: 'gpx-stats' },
+        el('span', {}, 'Estado: ', el('b', { id: 'gpx-build-state', text: 'Parado' })),
+        el('span', {}, 'Cidades: ', el('b', { id: 'gpx-build-count', text: '0' }))),
+      row(toggleBtn('build'),
+        el('button', {
+          class: 'gpx-mini', text: 'Limpar tudo', onclick: () => {
+            state.build.towns = {}; save(); renderBuildStatus(); render();
+            log('Lista de construção limpa', 4);
+          }
+        })),
+      h('Cidades automatizadas'),
+      el('div', { class: 'gpx-grid', id: 'gpx-build-list' })
+    );
+
+    setTimeout(() => { renderBuildGrid(sel); renderBuildStatus(); }, 0);
+    return box;
+  }
+
+  /* ---- investigação ---- */
+
+  function paneResearch() {
+    const r = state.research;
+    const box = el('div', {});
+    box.append(
+      h('Pesquisa automática'),
+      note('Percorre todas as cidades e investiga a primeira tecnologia possível pela ordem de prioridade. Salta cidades sem academia, com pesquisa já em curso, sem dependências cumpridas ou sem recursos.'),
+      h('Ordem de prioridade'),
+      el('div', { id: 'gpx-res-order' }),
+      row(select(
+        Object.keys(RES_LABEL).filter(k => !r.order.includes(k)).map(k => [k, RES_LABEL[k]]),
+        '', v => { if (v) addResearch(v); }
+      ), el('button', { class: 'gpx-mini', text: 'Repor ordem', onclick: () => { r.order = RES_DEFAULT.slice(); save(); render(); } })),
+      h('Motor'),
+      row(lbl('Intervalo (s)'), num(r.interval, v => { r.interval = Math.max(10, v); save(); }),
+        toggleBtn('research'),
+        el('button', { class: 'gpx-mini', text: 'Verificar já', onclick: () => researchTick(true) })),
+      h('Estado da cidade actual'),
+      el('div', { class: 'gpx-row', id: 'gpx-res-status', text: 'A ler…' }),
+      h('Registo'),
+      el('div', { class: 'gpx-flog', id: 'gpx-res-log' })
+    );
+    setTimeout(() => { renderResOrder(); renderResStatus(); }, 0);
+    return box;
+  }
+
+  function paneCulture() {
+    const c = state.culture;
+    return el('div', {},
+      h('Celebrações automáticas'),
+      note('Verifica cada cidade e inicia celebrações quando os pré-requisitos estão cumpridos. Festas precisam de Academia 30, triunfos de pontos de combate, teatro do edifício Teatro.'),
+      row(chip('Festa', 'festival'), chip('Triunfo', 'triumph'), chip('Teatro', 'theater')),
+      row(lbl('Modo'), chip('Uma por cidade', 'single'),
+        el('button', {
+          class: 'gpx-mini' + (c.single ? '' : ' sel'), text: 'Todas de uma vez',
+          onclick: () => { c.single = false; save(); render(); }
+        })),
+      row(lbl('Intervalo (s)'), num(c.interval, v => { c.interval = Math.max(5, v); save(); }),
+        lbl('Máx./ciclo'), num(c.maxPerCycle, v => { c.maxPerCycle = v; save(); }, 1)),
+      row(toggleBtn('culture'), el('button', {
+        class: 'gpx-mini', text: 'Celebrar já', onclick: () => {
+          if (!c.festival && !c.triumph && !c.theater) { c.festival = true; save(); render(); }
+          cultureCycle(true);
+        }
+      })),
+      h('Limites — festa'),
+      row(lbl('Academia'), num(c.festAcademy, v => { c.festAcademy = v; save(); }),
+        lbl('Madeira'), num(c.festWood, v => { c.festWood = v; save(); }),
+        lbl('Pedra'), num(c.festStone, v => { c.festStone = v; save(); }),
+        lbl('Prata'), num(c.festIron, v => { c.festIron = v; save(); })),
+      h('Limites — teatro'),
+      row(lbl('Madeira'), num(c.theaWood, v => { c.theaWood = v; save(); }),
+        lbl('Pedra'), num(c.theaStone, v => { c.theaStone = v; save(); }),
+        lbl('Prata'), num(c.theaIron, v => { c.theaIron = v; save(); })),
+      h('Limites — triunfo'),
+      row(lbl('Pontos de combate mínimos'), num(c.minKp, v => { c.minKp = v; save(); }, 1)),
+      h('Celebrações activas'),
+      el('div', { class: 'gpx-row', id: 'gpx-cult-status', text: 'A ler…' })
+    );
+  }
+
+  /* ---- recrutamento ---- */
+
+  const emptyTarget = () => UNIT_KEYS.reduce((o, u) => (o[u] = 0, o), {});
+
+  function paneRecruit() {
+    const r = state.recruit;
+    const sel = r.towns[r.sel] ? r.sel : (ownTowns()[0]?.id || townId());
+    r.sel = sel;
+    const box = el('div', {});
+
+    box.append(
+      h('Recrutador automático'),
+      note('Escolhe a cidade, carrega em + para definir os alvos e liga o Automático. A cada ~20 s ele verifica e manda o máximo de tropas que os recursos permitirem, repetindo até chegar à quantidade exacta. Shift no + ou no − salta 100 de cada vez; clicar no número permite escrever o valor.'),
+      h('Cidade'),
+      row(townPicker(v => { r.sel = v; save(); render(); }),
+        el('button', {
+          class: 'gpx-mini' + (r.towns[sel] ? ' sel' : ''), text: 'Automatizar esta',
+          onclick: () => toggleTownRecruit(sel)
+        })),
+      h('Alvos'),
+      el('div', { id: 'gpx-rc-grid' }),
+      row(
+        el('button', {
+          class: 'gpx-go' + (recruitRT.running ? ' stop' : ''), id: 'gpx-rc-auto',
+          text: recruitRT.running ? 'Parar' : 'Automático!', onclick: toggleRecruitAuto
+        }),
+        el('button', { class: 'gpx-mini', text: 'Recrutar já', onclick: () => recruitMain(true) })),
+      el('div', { class: 'gpx-stats' },
+        el('span', {}, 'Estado: ', el('b', { id: 'gpx-rc-state', text: 'Parado' })),
+        el('span', {}, 'Próxima verificação: ', el('b', { id: 'gpx-rc-next', text: '—' })),
+        el('span', {}, 'Cidades: ', el('b', { id: 'gpx-rc-count', text: '0' })),
+        el('span', {}, 'População livre: ', el('b', { id: 'gpx-rc-pop', text: '—' })),
+        el('span', {}, 'Fila quartel/porto: ', el('b', { id: 'gpx-rc-queue', text: '—' })),
+        el('span', {}, 'Ordens no ciclo: ', el('b', { id: 'gpx-rc-sent', text: '0' }))),
+      h('Cidades automatizadas'),
+      el('div', { class: 'gpx-grid', id: 'gpx-rc-list' }),
+      h('Registo'),
+      el('div', { class: 'gpx-flog', id: 'gpx-rc-log' })
+    );
+
+    setTimeout(() => { renderRecruitGrid(sel); renderRecruitStatus(); }, 0);
+    return box;
+  }
+
+  /* ---- acampamento ---- */
+
+  function paneBootcamp() {
+    const b = state.bootcamp;
+    const box = el('div', {});
+    box.append(
+      h('Acampamento automático'),
+      note('Ataca o acampamento assim que o cooldown termina e trata das recompensas. Só envia quando não há nenhum movimento teu a caminho do acampamento ou a voltar dele. Recompensas instantâneas são usadas logo; as que dão para guardar vão para o inventário, as restantes são usadas.'),
+      row(lbl('Modo'),
+        el('button', {
+          class: 'gpx-mini' + (b.useDef ? '' : ' sel'), text: 'Só ofensivas',
+          onclick: () => setBootcampUseDef(false)
+        }),
+        el('button', {
+          class: 'gpx-mini' + (b.useDef ? ' sel' : ''), text: 'Ofensivas + defesa',
+          onclick: () => setBootcampUseDef(true)
+        })),
+      row(lbl('Intervalo (ms)'), num(b.interval, v => { b.interval = Math.max(2500, v); save(); }, 2500),
+        toggleBtn('bootcamp'),
+        el('button', { class: 'gpx-mini', text: 'Verificar já', onclick: () => bcMain() })),
+      el('div', { class: 'gpx-stats' },
+        el('span', {}, 'Estado: ', el('b', { id: 'gpx-bc-state', text: 'Parado' })),
+        el('span', {}, 'Nível: ', el('b', { id: 'gpx-bc-level', text: '—' })),
+        el('span', {}, 'Cooldown: ', el('b', { id: 'gpx-bc-cd', text: '—' })),
+        el('span', {}, 'Recompensa: ', el('b', { id: 'gpx-bc-reward', text: '—' })),
+        el('span', {}, 'Unidades elegíveis: ', el('b', { id: 'gpx-bc-units', text: '—' })),
+        el('span', {}, 'Movimentos: ', el('b', { id: 'gpx-bc-move', text: '—' }))),
+      h('Registo'),
+      el('div', { class: 'gpx-flog', id: 'gpx-bc-log' })
+    );
+    setTimeout(renderBootcampStatus, 0);
+    return box;
+  }
+
+  /* ---- grutas ---- */
+
+  function paneCaves() {
+    const c = state.caves;
+    const box = el('div', {});
+
+    const modeCard = (id, titulo, desc) => {
+      const card = el('div', { class: 'gpx-cv-mode' + (c.mode === id ? ' sel' : '') },
+        el('b', { text: titulo }),
+        el('span', { text: desc }));
+      card.addEventListener('click', () => setCaveMode(id));
+      return card;
+    };
+
+    box.append(
+      h('Guarda automática no esconderijo'),
+      note('No Grepolis a prata é o recurso "iron". O motor só mexe em cidades com esconderijo ao nível mínimo definido, nunca guarda mais do que o espaço livre e nunca esvazia o armazém abaixo do que o modo exige.'),
+      h('Modo'),
+      modeCard('drip', 'Gotas rápidas', 'Envia uma porção fixa de prata para o esconderijo a cada X minutos.'),
+      modeCard('smart', 'Lógica inteligente', 'Guarda uma fatia do armazém quando a prata passa do limiar, e uma porção fixa acima do gatilho de ferro.'),
+      modeCard('slow', 'Gotas lentas', 'Igual às gotas rápidas, mas com intervalo longo.'),
+      h('Parâmetros'),
+      row(lbl('Gotas rápidas: prata'), num(c.dripAmount, v => { c.dripAmount = Math.max(1, v); save(); }, 1),
+        lbl('cada (min)'), num(c.dripInterval, v => { c.dripInterval = Math.max(1, v); save(); }, 1)),
+      row(lbl('Gotas lentas: prata'), num(c.slowAmount, v => { c.slowAmount = Math.max(1, v); save(); }, 1),
+        lbl('cada (min)'), num(c.slowInterval, v => { c.slowInterval = Math.max(1, v); save(); }, 1)),
+      row(lbl('Inteligente: limiar (%)'), num(c.silverThreshold, v => { c.silverThreshold = Math.min(100, Math.max(1, v)); save(); }, 1),
+        lbl('guarda (%)'), num(c.silverPct, v => { c.silverPct = Math.min(100, Math.max(1, v)); save(); }, 1),
+        lbl('intervalo (s)'), num(c.smartInterval, v => { c.smartInterval = Math.max(2, v); save(); }, 2)),
+      row(lbl('Fixo acima de'), num(c.fixedTrigger, v => { c.fixedTrigger = v; save(); }),
+        lbl('guarda'), num(c.storeAmount, v => { c.storeAmount = v; save(); }),
+        lbl('Esconderijo mín.'), num(c.minHide, v => { c.minHide = Math.min(10, Math.max(1, v)); save(); }, 1)),
+      el('div', { class: 'gpx-stats' },
+        el('span', {}, 'Estado: ', el('b', { id: 'gpx-cv-state', text: 'Parado' })),
+        el('span', {}, 'Cidades elegíveis: ', el('b', { id: 'gpx-cv-eligible', text: '0' })),
+        el('span', {}, 'Prata guardada: ', el('b', { id: 'gpx-cv-stored', text: '0' })),
+        el('span', {}, 'Capacidade: ', el('b', { id: 'gpx-cv-cap', text: '—' }))),
+      row(toggleBtn('caves'),
+        el('button', { class: 'gpx-mini', text: 'Guardar já', onclick: () => caveRun() })),
+      h('Cidades com esconderijo'),
+      el('div', { class: 'gpx-grid', id: 'gpx-cv-list' }),
+      h('Registo'),
+      el('div', { class: 'gpx-flog', id: 'gpx-cv-log' })
+    );
+
+    setTimeout(renderCaveStatus, 0);
+    return box;
+  }
+
+  /* ---- sniper ---- */
+
+  function paneSniper() {
+    const box = el('div', {});
+    box.append(
+      h('Sniper — chegada cronometrada'),
+      note('Abre a janela de ataque ou apoio como sempre, escolhe as tropas e o alvo. O painel do Sniper aparece lá dentro: indicas a hora de chegada e ele calcula o momento exato de envio, dispara 3 s antes, confere a hora real e, se não bater na tolerância, cancela e repete.'),
+      note('O navegador atrasa temporizadores em separadores em segundo plano. Deixa o jogo em primeiro plano perto da hora marcada; a margem de segurança não compensa esse atraso.'),
+      row(lbl('Fuso do jogo'),
+        select(TZ_OPTIONS, state.sniper.timezone, v => setSniperTz(v)),
+        el('span', { class: 'gpx-lbl', id: 'gpx-snp-tz', text: snpTzFriendly() })),
+      row(toggleBtn('sniper'),
+        el('button', { class: 'gpx-mini', text: 'Limpar concluídos', onclick: () => clearSniperDone() })),
+      h('Agendamentos'),
+      el('div', { id: 'gpx-snp-list' })
+    );
+    setTimeout(renderSniperList, 0);
+    return box;
+  }
+
+  /* ---- discord ---- */
+
+  function paneDiscord() {
+    const d = state.discord;
+    const box = el('div', {});
+    const input = el('input', {
+      type: 'text', id: 'gpx-dc-webhook', value: d.webhook,
+      placeholder: 'https://discord.com/api/webhooks/...'
+    });
+    input.style.flex = '1';
+    input.style.minWidth = '240px';
+
+    box.append(
+      h('Alertas de ataque no Discord'),
+      note('Cada ataque com destino a uma das tuas cidades gera um embed no webhook: atacante, cidade de origem, defensor, cidade alvo, tipo, hora de chegada e tempo restante. A deteção é instantânea pelo evento de inserção na coleção de movimentos, com um varrimento de segurança por baixo.'),
+      note('O webhook fica guardado no browser. Cria-o no canal do Discord em Integrações → Webhooks e cola aqui o URL.'),
+      row(lbl('Webhook'), input,
+        el('button', { class: 'gpx-mini', text: 'Guardar', onclick: () => saveWebhook() }),
+        el('button', { class: 'gpx-mini', text: 'Testar', onclick: () => testWebhook() })),
+      el('div', { class: 'gpx-row', id: 'gpx-dc-status', text: 'Sem webhook definido.' }),
+      row(lbl('Varrimento (s)'), num(d.guardian, v => { d.guardian = Math.max(5, v); save(); restartGuardian(); }, 5),
+        toggleBtn('discord')),
+      el('div', { class: 'gpx-stats' },
+        el('span', {}, 'Estado: ', el('b', { id: 'gpx-dc-state', text: 'Parado' })),
+        el('span', {}, 'Ataques vigiados: ', el('b', { id: 'gpx-dc-watch', text: '0' })),
+        el('span', {}, 'Alertas enviados: ', el('b', { id: 'gpx-dc-sent', text: '0' })),
+        el('span', {}, 'Último: ', el('b', { id: 'gpx-dc-last', text: '—' }))),
+      h('Registo'),
+      el('div', { class: 'gpx-flog', id: 'gpx-dc-log' })
+    );
+
+    setTimeout(renderDiscordStatus, 0);
+    return box;
+  }
+
+  /* ---- sacrifício Ares ---- */
+
+  function paneAres() {
+    const a = state.ares;
+    const box = el('div', {});
+
+    const sel = el('select', { id: 'gpx-ares-town' });
+    sel.append(el('option', { value: '', text: '— escolhe a cidade —' }));
+    Object.values(G().ITowns.towns)
+      .slice()
+      .sort((x, y) => (x.getName?.() || '').localeCompare(y.getName?.() || ''))
+      .forEach(t => sel.append(el('option', { value: String(t.id), text: `${t.getName()} (#${t.id})` })));
+    sel.value = String(a.townId || '');
+
+    box.append(
+      h('Sacrifício a Ares'),
+      note('O favor de Ares é contado por conta, não por cidade. Assim que chega a 100, lança o sacrifício na cidade escolhida e acumula fúria até 5000. Só dispara se a cidade tiver pelo menos 50 tropas terrestres comuns e próprias — navais, míticas, Enviados Divinos e tropas de apoio recebidas não contam.'),
+      h('Cidade'),
+      row(lbl('Alvo'), sel,
+        el('button', { class: 'gpx-mini', text: 'Guardar', onclick: () => saveAresTown() })),
+      row(lbl('Intervalo (ms)'), num(a.interval, v => { a.interval = Math.max(1000, v); save(); restartAresTimer(); }, 1000),
+        toggleBtn('ares'),
+        el('button', { class: 'gpx-mini', text: 'Verificar já', onclick: () => aresTick() })),
+      el('div', { class: 'gpx-stats' },
+        el('span', {}, 'Estado: ', el('b', { id: 'gpx-ares-state', text: 'Parado' })),
+        el('span', {}, 'Fúria: ', el('b', { id: 'gpx-ares-fury', text: '—' })),
+        el('span', {}, 'Favor de Ares: ', el('b', { id: 'gpx-ares-favor', text: '—' })),
+        el('span', {}, 'Tropas próprias: ', el('b', { id: 'gpx-ares-troops', text: '—' })),
+        el('span', {}, 'Cidade: ', el('b', { id: 'gpx-ares-city', text: '—' }))),
+      h('Registo'),
+      el('div', { class: 'gpx-flog', id: 'gpx-ares-log' })
+    );
+
+    setTimeout(renderAresStatus, 0);
+    return box;
+  }
+
+  /* ---- colono / navios ---- */
+
+  function paneColono() {
+    const c = state.colono;
+    const box = el('div', {});
+
+    const input = el('input', {
+      type: 'text', id: 'gpx-cn-target', value: c.targetTownId,
+      placeholder: 'ID, [town]…[/town] ou link'
+    });
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') saveColonoTarget(); });
+
+    box.append(
+      h('Colonização e transportes'),
+      note('Envia naus de colonização, transportes pequenos e transportes grandes de todas as outras cidades, como apoio, para a cidade alvo. Cada ciclo percorre as cidades uma a uma e envia o que existir; cidades sem nenhuma destas unidades são saltadas.'),
+      note('O alvo aceita o ID numérico, o BBCode [town]…[/town] do jogo ou um link de ilha com o código. A cidade alvo nunca envia para si própria.'),
+      h('Cidade alvo'),
+      row(lbl('Alvo'), input,
+        el('button', { class: 'gpx-mini', text: 'Guardar', onclick: () => saveColonoTarget() })),
+      el('div', { id: 'gpx-cn-status', text: colonoTargetText() }),
+      h('Motor'),
+      row(lbl('Intervalo (min)'), num(c.interval, v => { c.interval = Math.max(1, v); save(); restartColonoTimer(); }, 1),
+        toggleBtn('colono'),
+        el('button', { class: 'gpx-mini', text: 'Enviar já', onclick: () => colonoRun(true) })),
+      el('div', { class: 'gpx-stats' },
+        el('span', {}, 'Estado: ', el('b', { id: 'gpx-cn-state', text: 'Parado' })),
+        el('span', {}, 'Cidades elegíveis: ', el('b', { id: 'gpx-cn-eligible', text: '0' })),
+        el('span', {}, 'Naus: ', el('b', { id: 'gpx-cn-ships', text: '0' })),
+        el('span', {}, 'Transportes: ', el('b', { id: 'gpx-cn-trans', text: '0' })),
+        el('span', {}, 'Último envio: ', el('b', { id: 'gpx-cn-last', text: '—' }))),
+      h('Registo'),
+      el('div', { class: 'gpx-flog', id: 'gpx-cn-log' })
+    );
+
+    setTimeout(renderColonoStatus, 0);
+    return box;
+  }
+
+  function paneInfo() {
+    const box = el('div', {});
+
+    const card = el('div', { class: 'gpx-pbox' },
+      el('div', { class: 'gpx-pbox-head', text: 'Jogador' }),
+      pboxRow('Nome', playerName()),
+      pboxRow('Aliança', playerAlliance()),
+      pboxRow('Mundo', playerWorld())
+    );
+
+    const shot = el('img', {
+      class: 'gpx-shot',
+      src: CFG.shot,
+      alt: 'IMPERIO DO GREPOLIS - B.CaRR.'
+    });
+    shot.addEventListener('error', () => {
+      shot.replaceWith(el('div', { class: 'gpx-note', text: 'A imagem não carregou — verifica a ligação.' }));
+    });
+
+    box.append(
+      card,
+      row(el('button', { class: 'gpx-mini', text: 'Actualizar', onclick: () => render() })),
+      el('div', { class: 'gpx-quote' },
+        el('div', { text: 'Sem vocês nas bancadas, o grepolis não teria a mesma magia.' }),
+        el('div', { class: 'gpx-quote-sign', text: 'Bot Grepolis FREE by nasa.. PT,ES,AR' })
+      ),
+      shot
+    );
+
+    return box;
+  }
+
+  function paneConsole() {
+    const box = el('div', {}, h('Consola'));
+
+    box.append(row(
+      lbl('Versão'),
+      el('span', { text: CFG.ver }),
+      el('button', {
+        class: 'gpx-mini', text: 'Repor predefinições', onclick: () => {
+          if (!confirm('Repor tudo?')) return;
+          localStorage.removeItem(CFG.storeKey);
+          location.reload();
+        }
+      }),
+      el('span', { class: 'gpx-lbl', text: 'Ctrl + Shift + B abre/fecha o painel' })
+    ));
+
+    const bar = el('div', { class: 'gpx-consbar' });
+    const chk = el('input', { type: 'checkbox' });
+    chk.addEventListener('change', () => { onlyProblems = chk.checked; renderConsole(); });
+    bar.append(chk, el('span', { text: 'Problemas' }),
+      el('button', { class: 'gpx-mini', text: 'Copiar', onclick: copyLogs }),
+      el('button', { class: 'gpx-mini', text: 'Limpar', onclick: () => { logs.length = 0; problemCount = 0; renderConsole(); } }),
+      el('span', { class: 'gpx-count', id: 'gpx-count' }));
+    box.append(bar, el('div', { id: 'gpx-console' }));
+    setTimeout(renderConsole, 0);
+    return box;
+  }
+
+  const TABS = {
+    inicio: { label: 'Início', pane: () => paneModule() },
+    informacao: { label: 'Informação', pane: paneInfo },
+    consola: { label: 'Consola', pane: paneConsole }
+  };
+
+  function paneModule() {
+    const m = MODULES[state.module] || MODULES.farm;
+    const box = el('div', {});
+    if (m.premium) box.append(el('div', { class: 'gpx-note', text: `${m.name} — precisa de subscrição premium.` }));
+    box.append(m.render());
+    return box;
+  }
+
+  /* ============================ MOTORES ============================ */
+
+  function tick(id, seconds, fn, jitter) {
+    clearTimeout(timers[id]);
+    const run = async () => {
+      if (!gameReady()) return;
+      try { await fn(); } catch (e) { log(e.message, 6, true); }
+      const j = jitter == null ? 12 : jitter;
+      timers[id] = setTimeout(run, Math.max(5, seconds + rnd(-j, j)) * 1000);
+    };
+    run();
+  }
+  function stop(id) { clearTimeout(timers[id]); log(`${MODULES[id]?.name} parado`, 0); }
+
+  /* ---- farm ---- */
+
+  const farmRT = { active: false, timer: 0, last: 0, ticker: null, busy: false, polis: [] };
+
+  function farmLog(msg, cls = '') {
+    const box = document.getElementById('gpx-farm-log');
+    if (!box) return;
+    box.prepend(el('div', { class: cls, text: `[${now()}] ${msg}` }));
+    while (box.children.length > 20) box.lastChild.remove();
+  }
+
+  function farmIsCaptain() {
+    try { return !!G().GameDataPremium?.isAdvisorActivated?.('captain'); } catch { return false; }
+  }
+
+  function farmGenerateList() {
+    const out = [];
+    const seen = new Set();
+    let towns;
+    try { towns = G().MM.getOnlyCollectionByName('Town').models; } catch { return out; }
+    for (const town of towns) {
+      const a = town.attributes;
+      if (a.on_small_island || seen.has(a.island_id)) continue;
+      let res;
+      try { res = G().ITowns.getTown(a.id).resources(); } catch { continue; }
+      const min = Math.min(res.wood, res.stone, res.iron);
+      const fill = res.storage ? min / res.storage : 1;
+      if (state.farm.percent < 1 && fill > state.farm.percent) continue;
+      if (min < state.farm.minWood || res.stone < state.farm.minStone || res.iron < state.farm.minIron) continue;
+      seen.add(a.island_id);
+      out.push(a.id);
+      if (state.farm.maxTowns > 0 && out.length >= state.farm.maxTowns) break;
+    }
+    return out;
+  }
+
+  function farmNextCollection() {
+    let models;
+    try { models = G().MM.getCollections().FarmTownPlayerRelation[0].models; } catch { return 0; }
+    const counts = {};
+    for (const m of models) {
+      const t = m.attributes.lootable_at;
+      counts[t] = (counts[t] || 0) + 1;
+    }
+    let best = 0, bestN = 0;
+    for (const t in counts) {
+      if (counts[t] < bestN) continue;
+      best = parseInt(t, 10);
+      bestN = counts[t];
+    }
+    const secs = best - Math.floor(Date.now() / 1000);
+    return secs > 0 ? secs * 1000 : 0;
+  }
+
+  async function farmFakeOpening() {
+    await gpGet('farm_town_overviews', 'index', {});
+    await sleep(10);
+    await farmFakeUpdate();
+  }
+
+  function farmFakeSelectAll() {
+    return gpGet('farm_town_overviews', 'get_farm_towns_from_multiple_towns', { town_ids: farmRT.polis });
+  }
+
+  function farmFakeUpdate() {
+    const town = G().ITowns.getCurrentTown();
+    const booty = town.getResearches()?.attributes;
+    const office = town.getBuildings()?.attributes;
+    return gpGet('farm_town_overviews', 'get_farm_towns_for_town', {
+      island_x: town.getIslandCoordinateX(),
+      island_y: town.getIslandCoordinateY(),
+      current_town_id: town.id,
+      booty_researched: booty ? 1 : 0,
+      diplomacy_researched: '',
+      trade_office: office ? 1 : 0
+    });
+  }
+
+  function farmClaimMultiple(base, boost) {
+    return gpPost('farm_town_overviews', 'claim_loads_multiple', {
+      towns: farmRT.polis, time_option_base: base, time_option_booty: boost, claim_factor: 'normal'
+    });
+  }
+
+  function farmClaimSingle(town, farm, relation, option) {
+    return gpPost('frontend_bridge', 'execute', {
+      model_url: `FarmTownPlayerRelation/${relation}`,
+      action_name: 'claim',
+      arguments: { farm_town_id: farm, type: 'resources', option },
+      town_id: town
+    });
+  }
+
+  async function farmFakeGuiUpdate() {
+    const $ = G().$;
+    $('.toolbar_button.premium .icon').trigger('mouseenter');
+    await sleepGauss(1019, 128);
+    $('.farm_town_overview a').trigger('click');
+    await sleepGauss(1157, 166);
+    $('.checkbox.select_all').trigger('click');
+    await sleepGauss(1036, 136);
+    $('#fto_claim_button').trigger('click');
+    await sleepGauss(1036, 136);
+    const confirm = $('.confirmation .btn_confirm.button_new');
+    if (confirm.length) { confirm.trigger('click'); await sleepGauss(1036, 136); }
+    $('.icon_right.icon_type_speed.ui-dialog-titlebar-close').trigger('click');
+  }
+
+  async function farmClaim() {
+    const captain = farmIsCaptain();
+    farmRT.polis = farmGenerateList();
+    renderFarmStatus();
+    farmLog(`${farmRT.polis.length} cidade(s) na lista`, '');
+
+    if (captain && !state.farm.gui) {
+      await farmFakeOpening();
+      await sleep(rnd(1000, 3000));
+      await farmFakeSelectAll();
+      await sleep(rnd(1000, 3000));
+      if (state.farm.timing <= 600000) await farmClaimMultiple(300, 600);
+      else await farmClaimMultiple(1200, 2400);
+      await farmFakeUpdate();
+      farmLog('Recolha múltipla enviada', 'ok');
+      setTimeout(() => G().WMap?.removeFarmTownLootCooldownIconAndRefreshLootTimers?.(), 2000);
+      return;
+    }
+
+    if (captain && state.farm.gui) {
+      await farmFakeGuiUpdate();
+      farmLog('Recolha por GUI concluída', 'ok');
+      return;
+    }
+
+    let max = 60;
+    let relations, farms;
+    try {
+      relations = G().MM.getOnlyCollectionByName('FarmTownPlayerRelation').models;
+      farms = G().MM.getOnlyCollectionByName('FarmTown').models;
+    } catch { farmLog('Sem dados de aldeias', 'er'); return; }
+
+    const stamp = Math.floor(Date.now() / 1000);
+    const option = Math.max(1, Math.ceil(state.farm.timing / 600000));
+    let sent = 0;
+
+    for (const tid of farmRT.polis) {
+      const town = G().ITowns.towns[tid];
+      if (!town) continue;
+      const x = town.getIslandCoordinateX(), y = town.getIslandCoordinateY();
+      for (const f of farms) {
+        if (f.attributes.island_x !== x || f.attributes.island_y !== y) continue;
+        for (const r of relations) {
+          if (f.attributes.id !== r.attributes.farm_town_id) continue;
+          if (r.attributes.relation_status !== 1) continue;
+          if (r.attributes.lootable_at !== null && stamp < r.attributes.lootable_at) continue;
+          farmClaimSingle(tid, r.attributes.farm_town_id, r.attributes.id, option);
+          sent++;
+          await sleep(500);
+          if (--max <= 0) { farmLog(`${sent} recolha(s) — limite do ciclo`, 'wa'); return; }
+        }
+      }
+    }
+    farmLog(`${sent} recolha(s) enviadas`, sent ? 'ok' : '');
+    setTimeout(() => G().WMap?.removeFarmTownLootCooldownIconAndRefreshLootTimers?.(), 2000);
+  }
+
+  function farmUpdateTimer() {
+    const t = Date.now();
+    farmRT.timer -= t - farmRT.last;
+    farmRT.last = t;
+    renderFarmLive();
+  }
+
+  function farmTick() {
+    const next = farmNextCollection();
+    if (next && (farmRT.timer > next + 60000 || farmRT.timer < next)) {
+      farmRT.timer = next + rnd(10000, 30000);
+    }
+    if (farmRT.timer < 1) {
+      clearInterval(farmRT.ticker);
+      farmRT.ticker = null;
+      farmRT.busy = true;
+      farmClaim()
+        .catch(e => farmLog('Erro: ' + e.message, 'er'))
+        .finally(async () => {
+          const wait = rnd(9000, 15000);
+          farmLog(`⏳ Aguarda ${Math.round(wait / 1000)}s antes da próxima verificação`, '');
+          await sleep(wait);
+          farmRT.busy = false;
+          if (!farmRT.active) return;
+          farmRT.ticker = setInterval(farmTick, 1000);
+          const rand = rnd(10000, 30000);
+          farmRT.timer = state.farm.timing + rand;
+          if (farmRT.timer < next) farmRT.timer = next + rand;
+        });
+    }
+    farmUpdateTimer();
+  }
+
+  function startFarm() {
+    if (farmRT.active) return;
+    farmRT.active = true;
+    farmRT.timer = 0;
+    farmRT.last = Date.now();
+    farmRT.ticker = setInterval(farmTick, 1000);
+    farmLog('Farm iniciado', 'ok');
+    log('Farm ligado', 1);
+    renderFarmLive();
+  }
+
+  function stopFarm() {
+    farmRT.active = false;
+    farmRT.busy = false;
+    clearInterval(farmRT.ticker);
+    farmRT.ticker = null;
+    farmLog('Farm parado', 'wa');
+    log('Farm parado', 1);
+    renderFarmLive();
+  }
+
+  async function farmClaimOnce() {
+    if (farmRT.busy) return farmLog('Ciclo em curso', 'wa');
+    farmRT.busy = true;
+    try { await farmClaim(); }
+    catch (e) { farmLog('Erro: ' + e.message, 'er'); }
+    finally { farmRT.busy = false; }
+  }
+
+  function renderFarmLive() {
+    const st = document.getElementById('gpx-farm-state');
+    const tm = document.getElementById('gpx-farm-timer');
+    const ct = document.getElementById('gpx-farm-count');
+    const nx = document.getElementById('gpx-farm-next');
+    if (st) st.textContent = farmRT.active ? 'Activo' : 'Parado';
+    if (tm) tm.textContent = mmss(Math.max(0, Math.ceil(farmRT.timer / 1000)));
+    if (ct) ct.textContent = String(farmRT.polis.length);
+    if (nx) nx.textContent = farmRT.timer > 0
+      ? `${Math.floor(farmRT.timer / 60000)}min ${Math.floor((farmRT.timer % 60000) / 1000)}s`
+      : 'Agora';
+  }
+
+  function renderFarmStatus() {
+    const box = document.getElementById('gpx-farm-status');
+    if (!box) return;
+    box.innerHTML = '';
+    farmRT.polis.forEach(id => {
+      const t = G().ITowns.towns[id];
+      if (t) box.append(el('div', { class: 'gpx-card', text: t.name }));
+    });
+  }
+
+  /* ---- construção ---- */
+
+  const buildRT = { running: false, busy: false, shift: false, blocked: {}, last: null };
+
+  function buildPreset(overrides = {}) {
+    const preset = {};
+    BUILD_KEYS.forEach(k => {
+      const max = G().GameData?.buildings?.[k]?.max_level ?? 45;
+      preset[k] = Object.prototype.hasOwnProperty.call(overrides, k) ? overrides[k] : max;
+    });
+    return preset;
+  }
+
+  function buildBlockKey(town, key) { return town + ':' + key; }
+  function buildIsBlocked(town, key) {
+    const until = buildRT.blocked[buildBlockKey(town, key)];
+    return !!(until && until > Date.now());
+  }
+  function buildBlock(town, key) {
+    buildRT.blocked[buildBlockKey(town, key)] = Date.now() + CFG.buildCooldown;
+    const t = G().ITowns.towns[town];
+    log(`Bloqueado ${BUILD_LABEL[key] || key} em ${t ? t.name : town} por 5 min (requisitos)`, 4);
+  }
+
+  function hookNativeErrors() {
+    if (G().__gpx_msg_hook) return;
+    G().__gpx_msg_hook = true;
+    const w = G();
+    try {
+      const original = w.HumanMessage.error.bind(w.HumanMessage);
+      w.HumanMessage.error = function (message, ...rest) {
+        try {
+          const a = buildRT.last;
+          if (a && Date.now() - a.at < 3000) {
+            log(`Aviso do jogo em ${BUILD_LABEL[a.key] || a.key} (${a.townName}): ${message}`, 4, true);
+            if (/requisit/i.test(message)) buildBlock(a.townId, a.key);
+          }
+        } catch { }
+        return original(message, ...rest);
+      };
+      log('Interceptação de erros nativos activa', 4);
+    } catch (e) { log('Hook de erros falhou: ' + e.message, 4, true); }
+  }
+
+  function isFullQueue(id) {
+    const town = G().ITowns.getTown(id);
+    const curator = G().GameDataPremium?.isAdvisorActivated?.('curator');
+    return town.buildingOrders().length >= (curator ? 7 : 2);
+  }
+
+  function isDone(id) {
+    const target = state.build.towns[id];
+    if (!target || !Object.keys(target).length) return true;
+    const nowLv = G().ITowns.getTown(id).getBuildings().attributes;
+    return Object.keys(target).every(k => target[k] === nowLv[k]);
+  }
+
+  async function postBuild(key, id) {
+    const town = G().ITowns.getTown(id);
+    const res = town.resources();
+    const data = G().MM.getModels().BuildingBuildData?.[id]?.attributes?.building_data?.[key];
+    if (!data) return false;
+    if (town.getAvailablePopulation() < data.population_for) return false;
+    const m = 20;
+    if (res.wood < data.resources_for.wood + m
+      || res.stone < data.resources_for.stone + m
+      || res.iron < data.resources_for.iron + m) return false;
+
+    buildRT.last = { townName: town.getName(), townId: id, key, at: Date.now() };
+    try {
+      const r = await gpPost('frontend_bridge', 'execute', {
+        model_url: 'BuildingOrder', action_name: 'buildUp',
+        arguments: { building_id: key }, town_id: id
+      });
+      if (r && !r.error) log(`${town.name}: ${BUILD_LABEL[key]} subiu`, 4);
+      else log(`${town.name}: ${BUILD_LABEL[key]} recusado (${r?.error ?? 'sem resposta'})`, 4, true);
+    } catch (e) {
+      log(`${town.name}: ${BUILD_LABEL[key]} erro ${e.message}`, 4, true);
+    }
+    await sleep(1234);
+    return true;
+  }
+
+  async function postTearDown(key, id, town) {
+    try {
+      const r = await gpPost('frontend_bridge', 'execute', {
+        model_url: 'BuildingOrder', action_name: 'tearDown',
+        arguments: { building_id: key }, town_id: id
+      });
+      if (r && !r.error) log(`${town.name}: ${BUILD_LABEL[key]} desceu`, 4);
+      else log(`${town.name}: ${BUILD_LABEL[key]} desmanche recusado`, 4, true);
+    } catch (e) {
+      log(`${town.name}: ${BUILD_LABEL[key]} erro ${e.message}`, 4, true);
+    }
+    await sleep(1234);
+  }
+
+  async function nextBuild(id) {
+    const town = G().ITowns.towns[id];
+    const target = state.build.towns[id];
+    if (!target) return;
+    const current = { ...town.getBuildings().attributes };
+    for (const order of town.buildingOrders().models) {
+      const t = order.attributes.building_type;
+      current[t] += order.attributes.tear_down ? -1 : 1;
+    }
+    for (const key of Object.keys(target)) {
+      if (isFullQueue(id)) break;
+      if (target[key] > current[key]) {
+        if (buildIsBlocked(id, key)) continue;
+        if (await postBuild(key, id)) current[key] += 1;
+      } else if (target[key] < current[key]) {
+        await postTearDown(key, id, town);
+        current[key] -= 1;
+      }
+    }
+  }
+
+  async function buildMain(manual) {
+    if (buildRT.busy) return;
+    if (!gameReady()) return log('Jogo ainda não carregou', 4, true);
+    if (G().__multbot_captcha_active) return;
+    buildRT.busy = true;
+    try {
+      const ids = Object.keys(state.build.towns);
+      if (!ids.length) { if (manual) log('Nenhuma cidade automatizada', 4); return; }
+      await Promise.allSettled(ids.map(async (id, i) => {
+        await sleep(i * 300);
+        const town = G().ITowns.towns[id];
+        if (!town) { delete state.build.towns[id]; save(); return; }
+        if (isFullQueue(id)) return;
+        if (isDone(id)) {
+          delete state.build.towns[id];
+          save();
+          log(`Construção concluída em ${town.name}`, 4);
+          return;
+        }
+        await nextBuild(id);
+      }));
+    } finally {
+      buildRT.busy = false;
+    }
+    renderBuildStatus();
+  }
+
+  function startBuild() {
+    if (buildRT.running) return;
+    buildRT.running = true;
+    hookNativeErrors();
+    timers.build = setInterval(() => buildMain(), state.build.interval);
+    buildMain();
+    log('Construção ligada', 4);
+    renderBuildState();
+  }
+
+  function stopBuild() {
+    buildRT.running = false;
+    clearInterval(timers.build);
+    log('Construção parada', 4);
+    renderBuildState();
+  }
+
+  function toggleTownBuild(id) {
+    if (!id) return;
+    if (state.build.towns[id]) {
+      delete state.build.towns[id];
+      log(`Removida ${G().ITowns.towns[id]?.name || id}`, 4);
+    } else {
+      const town = G().ITowns.towns[id];
+      state.build.towns[id] = { ...town.getBuildings().attributes };
+      log(`Adicionada ${town.name}`, 4);
+    }
+    save();
+    renderBuildGrid(id);
+    renderBuildStatus();
+    render();
+  }
+
+  function applyPreset(overrides) {
+    const id = state.build.sel;
+    if (!id) return;
+    state.build.towns[id] = buildPreset(overrides);
+    save();
+    renderBuildGrid(id);
+    renderBuildStatus();
+    render();
+    log(`Preset aplicado em ${G().ITowns.towns[id]?.name || id}`, 4);
+  }
+
+  function editLevel(id, key, delta) {
+    const town = G().ITowns.towns[id];
+    const target = state.build.towns[id];
+    if (!town || !target) return;
+    const max = G().GameData?.buildings?.[key]?.max_level ?? 45;
+    const min = G().GameData?.buildings?.[key]?.min_level ?? 0;
+    const node = document.getElementById('gpx-blv-' + key);
+    const cur = parseInt(node?.textContent || '0', 10);
+    if (delta) {
+      const d = buildRT.shift ? delta * 10 : delta;
+      target[key] = Math.min(Math.max(cur + d, min), max);
+    } else {
+      const real = town.getBuildings().attributes[key];
+      target[key] = target[key] === cur ? Math.min(Math.max(50, min), max) : real;
+    }
+    save();
+    paintCard(key, town);
+  }
+
+  function paintCard(key, town) {
+    const node = document.getElementById('gpx-blv-' + key);
+    if (!node) return;
+    const real = town.getBuildings().attributes[key];
+    const target = state.build.towns[town.id]?.[key] ?? real;
+    node.textContent = String(target);
+    node.className = 'lv' + (target > real ? ' up' : target < real ? ' down' : '');
+  }
+
+  function renderBuildGrid(id) {
+    const grid = document.getElementById('gpx-bl-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    const town = G().ITowns.towns[id];
+    if (!town) { grid.textContent = 'Sem cidade.'; return; }
+    BUILD_KEYS.forEach(key => {
+      grid.append(el('div', { class: 'gpx-bl-card' },
+        el('div', { class: 'nm', text: BUILD_LABEL[key] }),
+        el('div', { class: 'lv', id: 'gpx-blv-' + key, text: '0' }),
+        el('div', { class: 'ar' },
+          el('span', { text: '−', onclick: () => editLevel(id, key, -1) }),
+          el('span', { text: '±', onclick: () => editLevel(id, key, 0) }),
+          el('span', { text: '+', onclick: () => editLevel(id, key, 1) })
+        )
+      ));
+      paintCard(key, town);
+    });
+  }
+
+  function renderBuildState() {
+    const st = document.getElementById('gpx-build-state');
+    const ct = document.getElementById('gpx-build-count');
+    if (st) st.textContent = buildRT.running ? 'Activo' : 'Parado';
+    if (ct) ct.textContent = String(Object.keys(state.build.towns).length);
+  }
+
+  function renderBuildStatus() {
+    renderBuildState();
+    const list = document.getElementById('gpx-build-list');
+    if (!list) return;
+    list.innerHTML = '';
+    const ids = Object.keys(state.build.towns);
+    if (!ids.length) { list.append(el('div', { class: 'gpx-note', text: 'Nenhuma cidade na lista.' })); return; }
+    ids.forEach(id => {
+      const town = G().ITowns.towns[id];
+      list.append(el('div', { class: 'gpx-card' },
+        el('b', { text: town ? town.name : '#' + id }),
+        el('div', { text: `${Object.keys(state.build.towns[id]).length} prédios com alvo` }),
+        el('button', { class: 'gpx-mini', text: 'Remover', onclick: () => toggleTownBuild(id) })
+      ));
+    });
+  }
+
+  /* ---- recrutamento (motor) ---- */
+
+  const recruitRT = { running: false, busy: false, blocked: {}, next: 0, ticker: null, sent: 0 };
+
+  function recruitLog(msg, cls = '') {
+    const box = document.getElementById('gpx-rc-log');
+    if (!box) return;
+    box.prepend(el('div', { class: cls, text: `[${now()}] ${msg}` }));
+    while (box.children.length > 30) box.lastChild.remove();
+  }
+
+  function unitBuilding(unit) {
+    return (NAVAL_UNITS.includes(unit) || MYTH_NAVAL.includes(unit)) ? 'docks' : 'barracks';
+  }
+
+  function isMythical(unit) { return MYTH_GROUND.includes(unit) || MYTH_NAVAL.includes(unit); }
+
+  function townGod(id) { try { return G().ITowns.towns[id]?.god?.() ?? null; } catch { return null; } }
+
+  function mythGod(unit) { return G().GameData?.units?.[unit]?.god_id ?? MYTH_GOD[unit] ?? null; }
+
+  function wrongGod(unit, id) {
+    if (!isMythical(unit)) return false;
+    const need = mythGod(unit);
+    if (need === 'all') return false;
+    const god = townGod(id);
+    if (!need || !god) return true;
+    return god !== need;
+  }
+
+  function recruitBlockKey(t, u) { return t + ':' + u; }
+  function recruitBlocked(t, u) {
+    const until = recruitRT.blocked[recruitBlockKey(t, u)];
+    return !!(until && until > Date.now());
+  }
+  function recruitBlock(t, u) { recruitRT.blocked[recruitBlockKey(t, u)] = Date.now() + RECRUIT_BLOCK_MS; }
+
+  function queueCap() {
+    const trainer = G().GameDataPremium?.isAdvisorActivated?.('trainer');
+    return Math.min(trainer ? 10 : 5, state.recruit.maxOrders || 5);
+  }
+
+  function queuedUnits(id) {
+    const out = {};
+    try {
+      const orders = G().MM.getOnlyCollectionByName('UnitOrder')?.models || [];
+      for (const o of orders) {
+        if (String(o.attributes.town_id) !== String(id)) continue;
+        const u = o.attributes.unit_type || o.attributes.unit_id;
+        if (!u) continue;
+        out[u] = (out[u] || 0) + (o.attributes.count || o.attributes.amount || 1);
+      }
+    } catch { }
+    return out;
+  }
+
+  function ordersOfType(id, type) {
+    const town = G().ITowns.towns[id];
+    try {
+      const col = town?.getUnitOrdersCollection?.();
+      if (col?.where) return col.where({ kind: type }).length;
+      const list = col?.models || [];
+      return list.filter(o => o.attributes?.kind === type).length;
+    } catch { return 0; }
+  }
+
+  function unitUsable(town, unit) {
+    const meta = G().GameData?.units?.[unit];
+    if (!meta) return false;
+    const req = meta.requirements || {};
+    const buildings = townBuildings(town);
+    let researches = {};
+    try { researches = town.getResearches?.()?.attributes || {}; } catch { }
+    for (const b in (req.building_dependencies || {})) {
+      if ((buildings[b] || 0) < req.building_dependencies[b]) return false;
+    }
+    for (const r of (req.research_dependencies || [])) if (!researches[r]) return false;
+    return true;
+  }
+
+  /* 0 = meta atingida · -1 = sem recursos/favor/população agora · N = quantidade a enviar
+     Devolve sempre o MÁXIMO que dá para mandar agora, sem esperar por lote mínimo. */
+  function recruitCount(unit, id) {
+    const town = G().ITowns.towns[id];
+    const target = state.recruit.towns[id];
+    if (!town || !target?.[unit]) return 0;
+
+    const meta = G().GameData?.units?.[unit];
+    if (!meta) return 0;
+
+    let count = target[unit];
+    try {
+      for (const o of (town.getUnitOrdersCollection?.()?.models || [])) {
+        if (o.attributes?.unit_type === unit) count -= o.attributes.count || 0;
+      }
+    } catch { }
+    const own = townUnits(town);
+    if (own[unit]) count -= own[unit];
+    try { const out = town.unitsOuter?.() || {}; if (out[unit]) count -= out[unit]; } catch { }
+    if (count <= 0) return 0;
+
+    const res = town.resources();
+    let discount = 1;
+    try {
+      discount = G().GeneralModifications.getUnitBuildResourcesModification(id, meta) || 1;
+    } catch { }
+
+    const cost = meta.resources || { wood: 0, stone: 0, iron: 0 };
+    const { wood, stone, iron } = cost;
+    const hasCost = wood > 0 || stone > 0 || iron > 0;
+
+    let byResources = count;
+    if (hasCost) {
+      byResources = parseInt(Math.min(
+        wood ? res.wood / Math.round(wood * discount) : Infinity,
+        stone ? res.stone / Math.round(stone * discount) : Infinity,
+        iron ? res.iron / Math.round(iron * discount) : Infinity
+      ));
+      if (!isFinite(byResources) || byResources <= 0) return -1;
+    }
+
+    let byFavor = count;
+    if (isMythical(unit) && meta.favor > 0) {
+      byFavor = Math.floor((res.favor || 0) / meta.favor);
+      if (byFavor <= 0) return -1;
+    }
+
+    const byPop = parseInt((res.population ?? town.getAvailablePopulation()) / (meta.population || 1));
+    if (byPop <= 0) return -1;
+
+    let byStorage = count;
+    if (hasCost) {
+      byStorage = parseInt(Math.min(
+        wood ? res.storage / (wood * discount) : Infinity,
+        stone ? res.storage / (stone * discount) : Infinity,
+        iron ? res.storage / (iron * discount) : Infinity
+      ));
+      if (!isFinite(byStorage) || byStorage <= 0) return -1;
+    }
+
+    const toRecruit = Math.min(count, byResources, byFavor, byPop, byStorage);
+    if (toRecruit <= 0) return -1;
+    return toRecruit;
+  }
+
+  async function recruitSend(id, unit, count) {
+    const town = G().ITowns.towns[id];
+    const endpoint = unitBuilding(unit) === 'docks' ? 'building_docks' : 'building_barracks';
+
+    recruitLog(`${town.name}: ${count} × ${UNIT_LABEL[unit]}`, 'ok');
+    log(`${town.name}: recruta ${count} × ${UNIT_LABEL[unit]}`, 3);
+
+    try {
+      const res = await gpPost(endpoint, 'build', {
+        unit_id: unit, amount: count, town_id: parseInt(id, 10)
+      });
+      if (res && res.error) {
+        const msg = String(res.error);
+        if (QUEUE_RE.test(msg)) {
+          // fila cheia: não bloqueia nada, o ciclo seguinte tenta outra vez
+        } else if (RES_ERR_RE.test(msg)) {
+          recruitBlock(id, unit);
+        } else {
+          recruitLog(`${town.name}: ${UNIT_LABEL[unit]} recusado (${msg})`, 'er');
+          log(`${town.name}: ${UNIT_LABEL[unit]} recusado (${msg})`, 3, true);
+        }
+      }
+    } catch (e) {
+      recruitLog(`${town.name}: ${UNIT_LABEL[unit]} erro ${e.message}`, 'er');
+      log(`${town.name}: ${UNIT_LABEL[unit]} falhou (${e.message})`, 3, true);
+    }
+    await sleep(rnd(350, 800));
+  }
+
+  /* Enche a fila daquele tipo com o máximo possível, repetindo enquanto houver espaço e recursos */
+  async function recruitCheck(type, id) {
+    const town = G().ITowns.towns[id];
+    const target = state.recruit.towns[id];
+    if (!town || !target) return 0;
+
+    const order = type === 'naval'
+      ? [...NAVAL_ORDER, ...MYTH_NAVAL]
+      : [...GROUND_ORDER, ...MYTH_GROUND];
+
+    let sent = 0;
+    for (let guard = 0; guard < 12; guard++) {
+      if (ordersOfType(id, type) >= queueCap()) break;
+      let progressed = false;
+      for (const unit of order) {
+        if (!target[unit]) continue;
+        if (wrongGod(unit, id)) continue;
+        if (recruitBlocked(id, unit)) continue;
+        if (!unitUsable(town, unit)) continue;
+        const n = recruitCount(unit, id);
+        if (n <= 0) continue;
+        await recruitSend(id, unit, n);
+        progressed = true;
+        sent++;
+        break;
+      }
+      if (!progressed) break;
+    }
+    return sent;
+  }
+
+  async function recruitMain(manual) {
+    if (recruitRT.busy) return;
+    if (!gameReady()) { if (manual) recruitLog('Jogo ainda não carregou', 'er'); return; }
+    if (G().__multbot_captcha_active) return;
+
+    recruitRT.busy = true;
+    let total = 0;
+    try {
+      const ids = Object.keys(state.recruit.towns);
+      if (!ids.length) {
+        if (manual) recruitLog('Nenhuma cidade automatizada', 'wa');
+        return;
+      }
+
+      await Promise.allSettled(ids.map(async id => {
+        const town = G().ITowns.towns[id];
+        if (!town) { delete state.recruit.towns[id]; save(); return; }
+        try {
+          total += await recruitCheck('naval', id);
+          total += await recruitCheck('ground', id);
+        } catch (e) {
+          recruitLog(`${town.name}: ${e.message}`, 'er');
+        }
+      }));
+
+      recruitRT.sent = total;
+      if (total) recruitLog(`Verificação: ${total} ordem(ns) enviada(s)`, 'ok');
+      else recruitLog('Verificação: recursos insuficientes por agora', '');
+    } finally {
+      recruitRT.busy = false;
+      renderRecruitStatus();
+      if (document.getElementById('gpx-rc-grid')) renderRecruitGrid(state.recruit.sel);
+    }
+  }
+
+  function recruitLoop() {
+    if (!recruitRT.running) return;
+    recruitRT.next = Date.now();
+    (async () => {
+      try { await recruitMain(); } catch (e) { recruitLog('Erro: ' + e.message, 'er'); }
+      if (!recruitRT.running) return;
+      const wait = Math.max(5, RECRUIT_TICK + rnd(-4, 4));
+      recruitRT.next = Date.now() + wait * 1000;
+      timers.recruit = setTimeout(recruitLoop, wait * 1000);
+    })();
+  }
+
+  function toggleRecruitAuto() {
+    if (recruitRT.running) stopRecruit();
+    else startRecruit();
+    render();
+  }
+
+  function startRecruit() {
+    if (recruitRT.running) return;
+    recruitRT.running = true;
+    state.enabled.recruit = true;
+    save();
+    recruitLog('Automático ligado', 'ok');
+    log('Recrutamento automático ligado', 3);
+    recruitLoop();
+    recruitRT.ticker = setInterval(renderRecruitNext, 1000);
+    renderRecruitState();
+    setPill();
+  }
+
+  function stopRecruit() {
+    recruitRT.running = false;
+    recruitRT.busy = false;
+    recruitRT.next = 0;
+    state.enabled.recruit = false;
+    save();
+    clearTimeout(timers.recruit);
+    clearInterval(recruitRT.ticker);
+    recruitRT.ticker = null;
+    recruitRT.blocked = {};
+    recruitLog('Automático parado', 'wa');
+    log('Recrutamento automático parado', 3);
+    renderRecruitState();
+    renderRecruitNext();
+    setPill();
+  }
+
+  function toggleTownRecruit(id) {
+    if (!id) return;
+    if (state.recruit.towns[id]) {
+      delete state.recruit.towns[id];
+      recruitLog(`Removida ${G().ITowns.towns[id]?.name || id}`, 'wa');
+      log(`Recruta removida: ${G().ITowns.towns[id]?.name || id}`, 3);
+    } else {
+      const town = G().ITowns.towns[id];
+      state.recruit.towns[id] = emptyTarget();
+      recruitLog(`Adicionada ${town.name}`, 'ok');
+      log(`Recruta adicionada: ${town.name}`, 3);
+    }
+    save();
+    renderRecruitGrid(id);
+    renderRecruitStatus();
+    render();
+  }
+
+  function editRecruitTarget(id, unit, delta) {
+    const town = G().ITowns.towns[id];
+    const target = state.recruit.towns[id];
+    if (!town || !target) return;
+    if (wrongGod(unit, id)) return;
+
+    const node = document.getElementById('gpx-rcv-' + unit);
+    const cur = parseInt(node?.textContent || '0', 10);
+    const step = buildRT.shift ? 100 : 10;
+
+    if (delta) {
+      target[unit] = Math.min(200000, Math.max(0, cur + delta * step));
+    } else {
+      const free = town.getAvailablePopulation?.() || 0;
+      const pop = G().GameData?.units?.[unit]?.population || 1;
+      target[unit] = target[unit] === cur
+        ? Math.min(200000, cur + Math.floor(free / pop))
+        : 0;
+    }
+
+    save();
+    paintRecruitCard(id, unit);
+    renderRecruitStatus();
+  }
+
+  function setRecruitExact(id, unit) {
+    const target = state.recruit.towns[id];
+    if (!target) return;
+    if (wrongGod(unit, id)) return;
+    const cur = target[unit] || 0;
+    const raw = prompt(`${UNIT_LABEL[unit]} — quantidade alvo:`, String(cur));
+    if (raw === null) return;
+    const n = parseInt(raw, 10);
+    if (isNaN(n)) return;
+    target[unit] = Math.min(200000, Math.max(0, n));
+    save();
+    paintRecruitCard(id, unit);
+    renderRecruitStatus();
+  }
+
+  function paintRecruitCard(id, unit) {
+    const town = G().ITowns.towns[id];
+    if (!town) return;
+    const node = document.getElementById('gpx-rcv-' + unit);
+    const cur = document.getElementById('gpx-rcc-' + unit);
+    const card = document.getElementById('gpx-rccard-' + unit);
+    const target = state.recruit.towns[id]?.[unit] ?? 0;
+    const have = (townUnits(town)[unit] || 0) + (queuedUnits(id)[unit] || 0);
+
+    if (node) {
+      node.textContent = String(target);
+      node.className = 'lv' + (target > have ? ' up' : target < have ? ' down' : '');
+    }
+    if (cur) cur.textContent = `${have}/${target}`;
+    if (card) {
+      const locked = wrongGod(unit, id) || !unitUsable(town, unit);
+      card.classList.toggle('gray', locked);
+    }
+  }
+
+  function recruitCard(id, town, unit) {
+    return el('div', { class: 'gpx-bl-card', id: 'gpx-rccard-' + unit },
+      el('div', { class: 'nm', text: UNIT_LABEL[unit] }),
+      el('div', {
+        class: 'lv', id: 'gpx-rcv-' + unit, text: '0',
+        title: 'Clicar para escrever o valor', onclick: () => setRecruitExact(id, unit)
+      }),
+      el('div', { class: 'cur', id: 'gpx-rcc-' + unit, text: '0/0' }),
+      el('div', { class: 'ar' },
+        el('span', { text: '−', onclick: () => editRecruitTarget(id, unit, -1) }),
+        el('span', { text: '±', onclick: () => editRecruitTarget(id, unit, 0) }),
+        el('span', { text: '+', onclick: () => editRecruitTarget(id, unit, 1) })
+      )
+    );
+  }
+
+  function renderRecruitGrid(id) {
+    const grid = document.getElementById('gpx-rc-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
+    const town = G().ITowns.towns[id];
+    if (!town) { grid.textContent = 'Sem cidade.'; return; }
+
+    const section = (title, units) => {
+      grid.append(el('div', { class: 'gpx-rc-sec', text: title }));
+      const line = el('div', { class: 'gpx-bl' });
+      units.forEach(u => line.append(recruitCard(id, town, u)));
+      grid.append(line);
+    };
+
+    section('Terrestres', LAND_UNITS);
+    section('Navais', NAVAL_UNITS);
+    section('Míticas', [...MYTH_GROUND, ...MYTH_NAVAL]);
+    UNIT_KEYS.forEach(u => paintRecruitCard(id, u));
+  }
+
+  function renderRecruitNext() {
+    const node = document.getElementById('gpx-rc-next');
+    if (!node) return;
+    if (!recruitRT.running || !recruitRT.next) { node.textContent = '—'; return; }
+    const s = Math.max(0, Math.ceil((recruitRT.next - Date.now()) / 1000));
+    node.textContent = s > 0 ? s + 's' : 'agora';
+  }
+
+  function renderRecruitState() {
+    const st = document.getElementById('gpx-rc-state');
+    const ct = document.getElementById('gpx-rc-count');
+    const btn = document.getElementById('gpx-rc-auto');
+    if (st) st.textContent = recruitRT.running ? 'Activo' : 'Parado';
+    if (ct) ct.textContent = String(Object.keys(state.recruit.towns).length);
+    if (btn) {
+      btn.textContent = recruitRT.running ? 'Parar' : 'Automático!';
+      btn.className = 'gpx-go' + (recruitRT.running ? ' stop' : '');
+    }
+  }
+
+  function renderRecruitStatus() {
+    renderRecruitState();
+    renderRecruitNext();
+    const list = document.getElementById('gpx-rc-list');
+    const pop = document.getElementById('gpx-rc-pop');
+    const queue = document.getElementById('gpx-rc-queue');
+    const sent = document.getElementById('gpx-rc-sent');
+    const selTown = G().ITowns?.towns?.[state.recruit.sel];
+    if (pop) pop.textContent = selTown ? String(selTown.getAvailablePopulation()) : '—';
+    if (sent) sent.textContent = String(recruitRT.sent);
+    if (queue) {
+      const cap = queueCap();
+      queue.textContent = selTown
+        ? `${ordersOfType(selTown.id, 'ground')}/${cap} · ${ordersOfType(selTown.id, 'naval')}/${cap}`
+        : '—';
+    }
+    if (!list) return;
+    list.innerHTML = '';
+    const ids = Object.keys(state.recruit.towns);
+    if (!ids.length) {
+      list.append(el('div', { class: 'gpx-note', text: 'Nenhuma cidade na lista.' }));
+      return;
+    }
+    ids.forEach(id => {
+      const t = G().ITowns.towns[id];
+      list.append(el('div', { class: 'gpx-card' },
+        el('b', { text: t ? t.name : '#' + id }),
+        el('div', { text: t ? `Pop. livre: ${t.getAvailablePopulation()}` : 'cidade perdida' }),
+        el('button', { class: 'gpx-mini', text: 'Remover', onclick: () => toggleTownRecruit(id) })
+      ));
+    });
+  }
+
+  /* ---- acampamento (motor) ---- */
+
+  const bcRT = { active: false, busy: false, timer: null, ticker: null };
+
+  function bcLog(msg, cls = '') {
+    const box = document.getElementById('gpx-bc-log');
+    if (!box) return;
+    box.prepend(el('div', { class: cls, text: `[${now()}] ${msg}` }));
+    while (box.children.length > 25) box.lastChild.remove();
+  }
+
+  function bcModel() {
+    try { return G().MM.getModelByNameAndPlayerId('PlayerAttackSpot'); } catch { return null; }
+  }
+
+  function bcCooldown() {
+    const m = bcModel();
+    if (!m?.getCooldownDuration) return 0;
+    try { return m.getCooldownDuration() || 0; } catch { return 0; }
+  }
+
+  function bcMovements() {
+    let models;
+    try { models = G().MM.getModels().MovementsUnits; } catch { return []; }
+    if (!models) return [];
+    return Object.values(models).filter(m =>
+      m.attributes?.destination_is_attack_spot || m.attributes?.origin_is_attack_spot);
+  }
+
+  function bcUnits() {
+    const town = G().ITowns?.towns?.[townId()];
+    if (!town) return {};
+    const raw = townUnits(town);
+    const units = {};
+    for (const [u, n] of Object.entries(raw)) {
+      if (!n) continue;
+      if (u === 'militia') continue;
+      if (G().GameData?.units?.[u]?.is_naval) continue;
+      if (!state.bootcamp.useDef && (u === 'sword' || u === 'archer')) continue;
+      units[u] = n;
+    }
+    return units;
+  }
+
+  function bcTargetPath() {
+    return `PlayerAttackSpot/${G().Game.player_id}`;
+  }
+
+  async function bcUseReward() {
+    try {
+      await gpPost('frontend_bridge', 'execute', {
+        model_url: bcTargetPath(), action_name: 'useReward',
+        arguments: {}, town_id: townId()
+      });
+      bcLog('Recompensa usada', 'ok');
+      log('Acampamento: recompensa usada', 8);
+    } catch (e) {
+      bcLog('Falha ao usar recompensa: ' + e.message, 'er');
+      log('Acampamento: falha ao usar recompensa (' + e.message + ')', 8, true);
+    }
+  }
+
+  async function bcStashReward() {
+    try {
+      await gpPost('frontend_bridge', 'execute', {
+        model_url: bcTargetPath(), action_name: 'stashReward',
+        arguments: {}, town_id: townId()
+      });
+      bcLog('Recompensa guardada no inventário', 'ok');
+      log('Acampamento: recompensa guardada', 8);
+    } catch (e) {
+      bcLog('Falha ao guardar, a usar em vez disso: ' + e.message, 'wa');
+      log('Acampamento: falha ao guardar recompensa (' + e.message + ')', 8, true);
+      await bcUseReward();
+    }
+  }
+
+  async function bcReward() {
+    const m = bcModel();
+    if (!m) return false;
+
+    let level;
+    try { level = m.getLevel(); } catch { return false; }
+    if (typeof level === 'undefined') {
+      bcLog('Acampamento indisponível nesta conta — motor desligado', 'wa');
+      log('Acampamento indisponível — motor desligado', 8, true);
+      state.enabled.bootcamp = false;
+      save();
+      stopBootcamp();
+      return true;
+    }
+
+    let has;
+    try { has = m.hasReward(); } catch { return false; }
+    if (!has) return false;
+
+    let reward;
+    try { reward = m.getReward(); } catch { return false; }
+    if (!reward) return false;
+
+    const instant = reward.power_id?.includes('instant') && !reward.power_id?.includes('favor');
+    if (instant) { await bcUseReward(); return true; }
+
+    if (reward.stashable) await bcStashReward();
+    else await bcUseReward();
+    return true;
+  }
+
+  async function bcAttack() {
+    if (bcCooldown() > 0) return false;
+    if (bcMovements().length) return false;
+
+    const units = bcUnits();
+    const total = Object.values(units).reduce((a, b) => a + b, 0);
+    if (!total) { bcLog('Sem unidades elegíveis na cidade actual', 'wa'); return false; }
+
+    try {
+      await gpPost('frontend_bridge', 'execute', {
+        model_url: bcTargetPath(), action_name: 'attack',
+        arguments: units, town_id: townId()
+      });
+      const desc = Object.entries(units).map(([u, n]) => `${n}×${UNIT_LABEL[u] || u}`).join(', ');
+      bcLog(`Ataque enviado: ${desc}`, 'ok');
+      log(`Acampamento: ataque com ${total} unidade(s)`, 8);
+      return true;
+    } catch (e) {
+      bcLog('Ataque recusado: ' + e.message, 'er');
+      log('Acampamento: ataque recusado (' + e.message + ')', 8, true);
+      return false;
+    }
+  }
+
+  async function bcMain() {
+    if (bcRT.busy) return;
+    if (!gameReady()) return;
+    bcRT.busy = true;
+    try {
+      if (await bcReward()) return;
+      await bcAttack();
+    } catch (e) {
+      bcLog('Erro: ' + (e?.message ?? e), 'er');
+    } finally {
+      bcRT.busy = false;
+      renderBootcampStatus();
+    }
+  }
+
+  function setBootcampUseDef(on) {
+    state.bootcamp.useDef = !!on;
+    save();
+    refreshBootcampBoxes();
+    render();
+    bcLog(on ? 'Modo: ofensivas + defesa' : 'Modo: só ofensivas', 'wa');
+  }
+
+  function startBootcamp() {
+    if (bcRT.active) return;
+    bcRT.active = true;
+    hookBootcampWindow();
+    bcRT.timer = setInterval(bcMain, state.bootcamp.interval);
+    bcRT.ticker = setInterval(renderBootcampStatus, 1000);
+    bcMain();
+    bcLog('Acampamento ligado', 'ok');
+    log('Acampamento ligado', 8);
+    refreshBootcampBoxes();
+    renderBootcampStatus();
+  }
+
+  function stopBootcamp() {
+    bcRT.active = false;
+    bcRT.busy = false;
+    clearInterval(bcRT.timer);
+    clearInterval(bcRT.ticker);
+    bcRT.timer = null;
+    bcRT.ticker = null;
+    bcLog('Acampamento parado', 'wa');
+    log('Acampamento parado', 8);
+    refreshBootcampBoxes();
+    renderBootcampStatus();
+  }
+
+  function bootcampBoxNode() {
+    const title = el('div', {
+      class: 'gpx-bc-title' + (bcRT.active ? ' on' : ''),
+      text: `Acampamento automático: ${bcRT.active ? 'ligado' : 'desligado'}`
+    });
+    title.addEventListener('click', () => {
+      state.enabled.bootcamp = !state.enabled.bootcamp;
+      save();
+      if (state.enabled.bootcamp) startBootcamp(); else stopBootcamp();
+      if (typeof render === 'function') render();
+      setPill();
+    });
+
+    const off = el('button', {
+      class: 'gpx-mini' + (state.bootcamp.useDef ? '' : ' sel'), text: 'Só ofensivas',
+      onclick: () => setBootcampUseDef(false)
+    });
+    const both = el('button', {
+      class: 'gpx-mini' + (state.bootcamp.useDef ? ' sel' : ''), text: 'Ofensivas + defesa',
+      onclick: () => setBootcampUseDef(true)
+    });
+
+    return el('div', { class: 'gpx-bc-box' }, title, el('div', { class: 'gpx-bc-row' }, off, both));
+  }
+
+  function refreshBootcampBoxes() {
+    document.querySelectorAll('.gpx-bc-box').forEach(box => {
+      if (box.classList.contains('gpx-cv-box')) return;
+      const fresh = bootcampBoxNode();
+      box.replaceWith(fresh);
+    });
+  }
+
+  function hookBootcampWindow() {
+    const w = G();
+    if (w.__gpx_bc_hook) return;
+    w.__gpx_bc_hook = true;
+    try {
+      w.$.Observer(w.GameEvents.window.open).subscribe('gpxBootcamp', (event, handler) => {
+        if (!handler?.attributes || handler.attributes.window_type !== 'attack_spot') return;
+        const $win = w.$('#window_' + handler.cid);
+        $win.css('height', '660px');
+        const iv = setInterval(() => {
+          const $content = $win.find('.window_content');
+          if (!$content.length) return;
+          clearInterval(iv);
+          if ($content.find('.gpx-bc-box').length) return;
+          $content.append(bootcampBoxNode());
+        }, 100);
+      });
+    } catch (e) {
+      log('Hook da janela do acampamento falhou: ' + e.message, 8, true);
+    }
+  }
+
+  function renderBootcampStatus() {
+    const st = document.getElementById('gpx-bc-state');
+    const lv = document.getElementById('gpx-bc-level');
+    const cd = document.getElementById('gpx-bc-cd');
+    const rw = document.getElementById('gpx-bc-reward');
+    const un = document.getElementById('gpx-bc-units');
+    const mv = document.getElementById('gpx-bc-move');
+    if (!st && !lv && !cd && !rw && !un && !mv) return;
+
+    if (st) st.textContent = bcRT.active ? 'Activo' : 'Parado';
+
+    const m = bcModel();
+    if (lv) {
+      let level;
+      try { level = m?.getLevel?.(); } catch { level = undefined; }
+      lv.textContent = typeof level === 'undefined' ? '—' : String(level);
+    }
+    if (cd) {
+      const secs = bcCooldown();
+      cd.textContent = secs > 0 ? mmss(secs) : 'pronto';
+    }
+    if (rw) {
+      let txt = '—';
+      try {
+        if (m?.hasReward?.()) {
+          const r = m.getReward?.();
+          txt = r?.power_id || 'sim';
+        }
+      } catch { }
+      rw.textContent = txt;
+    }
+    if (un) {
+      const total = Object.values(bcUnits()).reduce((a, b) => a + b, 0);
+      un.textContent = String(total);
+    }
+    if (mv) mv.textContent = String(bcMovements().length);
+  }
+
+  /* ---- grutas (motor) ---- */
+
+  const caveRT = { running: false, busy: false, timer: null, ticker: null, cooldown: new Set() };
+
+  function caveLog(msg, cls = '') {
+    const box = document.getElementById('gpx-cv-log');
+    if (!box) return;
+    box.prepend(el('div', { class: cls, text: `[${now()}] ${msg}` }));
+    while (box.children.length > 25) box.lastChild.remove();
+  }
+
+  function caveEligible() {
+    const min = state.caves.minHide;
+    try {
+      return Object.values(G().ITowns.towns).filter(t => {
+        try { return (townBuildings(t).hide || 0) >= min; } catch { return false; }
+      });
+    } catch { return []; }
+  }
+
+  function caveStored(id) {
+    try {
+      const m = G().MM.getModels().BuildingHide?.[id];
+      return m?.attributes?.iron || 0;
+    } catch { return 0; }
+  }
+
+  function caveCapacity(town) {
+    const lv = townBuildings(town).hide || 0;
+    try {
+      const bd = G().GameData?.buildings?.hide;
+      for (const key of ['storage', 'capacity', 'storage_by_level', 'resources_by_level']) {
+        const arr = bd?.[key];
+        if (Array.isArray(arr) && typeof arr[lv] === 'number') return arr[lv];
+        if (arr && typeof arr === 'object' && typeof arr[lv] === 'number') return arr[lv];
+      }
+    } catch { }
+    return 0;
+  }
+
+  function caveRoom(town) {
+    const cap = caveCapacity(town);
+    if (!cap) return Infinity;
+    return Math.max(0, cap - caveStored(town.id));
+  }
+
+  async function caveStore(town, amount) {
+    const room = caveRoom(town);
+    const n = Math.min(amount, room);
+    if (!isFinite(n) || n < 1) {
+      caveLog(`${town.name}: esconderijo cheio`, 'wa');
+      return false;
+    }
+    try {
+      await gpPost('frontend_bridge', 'execute', {
+        model_url: 'BuildingHide', action_name: 'storeIron', captcha: null,
+        arguments: { iron_to_store: n }, town_id: town.id, nl_init: true
+      });
+      caveLog(`${town.name}: ${n} de prata guardados`, 'ok');
+      log(`Grutas: ${town.name} guardou ${n} de prata`, 9);
+      return true;
+    } catch (e) {
+      caveLog(`${town.name}: recusado (${e.message})`, 'er');
+      log(`Grutas: ${town.name} falhou (${e.message})`, 9, true);
+      return false;
+    }
+  }
+
+  async function caveRun() {
+    if (caveRT.busy) return;
+    if (!gameReady()) return;
+    if (G().__multbot_captcha_active) return;
+    caveRT.busy = true;
+    try {
+      const towns = caveEligible();
+      const c = state.caves;
+      for (const town of towns) {
+        try {
+          const res = town.resources();
+          const iron = res.iron;
+          const storage = res.storage || 0;
+
+          if (c.mode === 'drip') {
+            if (iron >= c.dripAmount) await caveStore(town, c.dripAmount);
+          } else if (c.mode === 'slow') {
+            if (iron >= c.slowAmount) await caveStore(town, c.slowAmount);
+          } else {
+            const key = String(town.id);
+            const threshold = Math.floor(storage * (c.silverThreshold / 100));
+            if (storage && iron >= threshold && !caveRT.cooldown.has(key)) {
+              const amount = Math.max(1, Math.floor(storage * (c.silverPct / 100)));
+              caveRT.cooldown.add(key);
+              setTimeout(() => caveRT.cooldown.delete(key), 60000);
+              caveLog(`${town.name}: ${Math.round(iron / storage * 100)}% do armazém — guarda ${amount}`, 'wa');
+              await caveStore(town, amount);
+            } else if (iron > c.fixedTrigger) {
+              await caveStore(town, c.storeAmount);
+            }
+          }
+        } catch (e) {
+          caveLog(`${town.name}: ${e?.message ?? e}`, 'er');
+        }
+        await sleep(rnd(250, 700));
+      }
+    } finally {
+      caveRT.busy = false;
+      renderCaveStatus();
+    }
+  }
+
+  function caveIntervalMs() {
+    const c = state.caves;
+    if (c.mode === 'drip') return Math.max(1, c.dripInterval) * 60000;
+    if (c.mode === 'slow') return Math.max(1, c.slowInterval) * 60000;
+    return Math.max(2, c.smartInterval) * 1000;
+  }
+
+  function setCaveMode(mode) {
+    if (!['drip', 'smart', 'slow'].includes(mode)) return;
+    if (state.caves.mode === mode) return;
+    state.caves.mode = mode;
+    save();
+    if (caveRT.running) {
+      clearInterval(caveRT.timer);
+      caveRT.timer = setInterval(caveRun, caveIntervalMs());
+    }
+    const label = mode === 'drip' ? 'gotas rápidas' : mode === 'slow' ? 'gotas lentas' : 'lógica inteligente';
+    caveLog('Modo: ' + label, 'wa');
+    log('Grutas: modo ' + label, 9);
+    refreshCaveBoxes();
+    render();
+  }
+
+  function startCaves() {
+    if (caveRT.running) return;
+    caveRT.running = true;
+    hookCaveWindow();
+    caveRT.timer = setInterval(caveRun, caveIntervalMs());
+    caveRT.ticker = setInterval(renderCaveStatus, 5000);
+    caveRun();
+    caveLog('Grutas ligadas', 'ok');
+    log('Grutas ligadas', 9);
+    refreshCaveBoxes();
+    renderCaveStatus();
+  }
+
+  function stopCaves() {
+    caveRT.running = false;
+    caveRT.busy = false;
+    clearInterval(caveRT.timer);
+    clearInterval(caveRT.ticker);
+    caveRT.timer = null;
+    caveRT.ticker = null;
+    caveRT.cooldown.clear();
+    caveLog('Grutas paradas', 'wa');
+    log('Grutas paradas', 9);
+    refreshCaveBoxes();
+    renderCaveStatus();
+  }
+
+  function caveBoxNode() {
+    const title = el('div', {
+      class: 'gpx-bc-title' + (caveRT.running ? ' on' : ''),
+      text: `Grutas automáticas: ${caveRT.running ? 'ligadas' : 'desligadas'}`
+    });
+    title.addEventListener('click', () => {
+      state.enabled.caves = !state.enabled.caves;
+      save();
+      if (state.enabled.caves) startCaves(); else stopCaves();
+      render();
+      setPill();
+    });
+
+    const rowEl = el('div', { class: 'gpx-bc-row' });
+    [['drip', 'Rápidas'], ['smart', 'Inteligente'], ['slow', 'Lentas']].forEach(([m, label]) => {
+      rowEl.append(el('button', {
+        class: 'gpx-mini' + (state.caves.mode === m ? ' sel' : ''), text: label,
+        onclick: () => setCaveMode(m)
+      }));
+    });
+
+    return el('div', { class: 'gpx-bc-box gpx-cv-box' }, title, rowEl);
+  }
+
+  function refreshCaveBoxes() {
+    document.querySelectorAll('.gpx-cv-box').forEach(box => box.replaceWith(caveBoxNode()));
+  }
+
+  function hookCaveWindow() {
+    const w = G();
+    if (w.__gpx_cv_hook) return;
+    w.__gpx_cv_hook = true;
+    try {
+      w.$.Observer(w.GameEvents.window.open).subscribe('gpxCaves', (event, handler) => {
+        const a = handler?.attributes;
+        if (!a) return;
+        const isHide = a.window_type === 'hide'
+          || (a.window_type === 'building' && a.building_type === 'hide');
+        if (!isHide) return;
+        const $win = w.$('#window_' + handler.cid);
+        const iv = setInterval(() => {
+          const $content = $win.find('.window_content');
+          if (!$content.length) return;
+          clearInterval(iv);
+          if ($content.find('.gpx-cv-box').length) return;
+          $content.append(caveBoxNode());
+        }, 100);
+      });
+    } catch (e) {
+      log('Hook da janela das grutas falhou: ' + e.message, 9, true);
+    }
+  }
+
+  function renderCaveStatus() {
+    const st = document.getElementById('gpx-cv-state');
+    const elg = document.getElementById('gpx-cv-eligible');
+    const storedEl = document.getElementById('gpx-cv-stored');
+    const capEl = document.getElementById('gpx-cv-cap');
+    const list = document.getElementById('gpx-cv-list');
+    if (!st && !elg && !storedEl && !capEl && !list) return;
+
+    if (st) st.textContent = caveRT.running ? 'Activo' : 'Parado';
+
+    const towns = caveEligible();
+    if (elg) elg.textContent = String(towns.length);
+
+    let stored = 0;
+    let cap = 0;
+    towns.forEach(t => {
+      stored += caveStored(t.id);
+      cap += caveCapacity(t) || 0;
+    });
+    if (storedEl) storedEl.textContent = fmt(stored);
+    if (capEl) capEl.textContent = cap ? fmt(cap) : '—';
+
+    if (!list) return;
+    list.innerHTML = '';
+    if (!towns.length) {
+      list.append(el('div', { class: 'gpx-note', text: `Nenhuma cidade com esconderijo nível ${state.caves.minHide}.` }));
+      return;
+    }
+    towns.forEach(t => {
+      const s = caveStored(t.id);
+      const c = caveCapacity(t);
+      list.append(el('div', { class: 'gpx-card' },
+        el('b', { text: t.name }),
+        el('div', { text: c ? `Guardado ${fmt(s)} / ${fmt(c)}` : `Guardado ${fmt(s)}` })
+      ));
+    });
+  }
+
+  /* ---- sniper (motor) ---- */
+
+  const snpRT = { running: false, coords: {}, armed: {} };
+
+  function snpLog(msg, cls = '') {
+    const box = document.getElementById('gpx-snp-log');
+    if (!box) return;
+    box.prepend(el('div', { class: cls, text: `[${now()}] ${msg}` }));
+    while (box.children.length > 25) box.lastChild.remove();
+  }
+
+  function snpNotify(msg, ok = true) {
+    try { G().HumanMessage?.[ok ? 'success' : 'error']('Sniper: ' + msg); } catch { }
+  }
+
+  function snpTzSetting() {
+    try { return state.sniper.timezone || 'local'; } catch { return 'local'; }
+  }
+
+  function snpEffectiveTz() {
+    const v = snpTzSetting();
+    if (v && v !== 'local') return v;
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+  }
+
+  function snpTzOffsetMs(tz, timestamp) {
+    try {
+      const dtf = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz, hour12: false,
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
+      });
+      const map = {};
+      for (const p of dtf.formatToParts(new Date(timestamp))) map[p.type] = p.value;
+      const asUTC = Date.UTC(+map.year, +map.month - 1, +map.day, (+map.hour) % 24, +map.minute, +map.second);
+      return asUTC - timestamp;
+    } catch {
+      return -new Date(timestamp).getTimezoneOffset() * 60000;
+    }
+  }
+
+  function snpWallToMs(dateStr, timeStr) {
+    try {
+      const t = timeStr.length === 5 ? timeStr + ':00' : timeStr;
+      const naive = Date.parse(`${dateStr}T${t}Z`);
+      if (isNaN(naive)) return NaN;
+      const tz = snpEffectiveTz();
+      let ts = naive - snpTzOffsetMs(tz, naive);
+      ts = naive - snpTzOffsetMs(tz, ts);
+      return ts;
+    } catch { return NaN; }
+  }
+
+  function snpTzLabel(tz) {
+    try {
+      const offMin = Math.round(snpTzOffsetMs(tz, Date.now()) / 60000);
+      const sign = offMin >= 0 ? '+' : '−';
+      const abs = Math.abs(offMin);
+      return 'UTC' + sign + Math.floor(abs / 60) + (abs % 60 ? ':' + String(abs % 60).padStart(2, '0') : '');
+    } catch { return 'UTC'; }
+  }
+
+  function snpTzFriendly() {
+    const v = snpTzSetting();
+    if (v === 'local') return 'Computador (' + snpTzLabel(snpEffectiveTz()) + ')';
+    const opt = TZ_OPTIONS.find(o => o[0] === v);
+    return (opt ? opt[1] : v) + ' (' + snpTzLabel(v) + ')';
+  }
+
+  function snpFormatTz(ms) {
+    try { return new Date(ms).toLocaleString('pt-PT', { timeZone: snpEffectiveTz() }); }
+    catch { return new Date(ms).toLocaleString(); }
+  }
+
+  function snpTodayStr() {
+    try {
+      const map = {};
+      for (const p of new Intl.DateTimeFormat('en-US', {
+        timeZone: snpEffectiveTz(), year: 'numeric', month: '2-digit', day: '2-digit'
+      }).formatToParts(new Date())) map[p.type] = p.value;
+      return `${map.year}-${map.month}-${map.day}`;
+    } catch {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+  }
+
+  function setSniperTz(value) {
+    state.sniper.timezone = value;
+    save();
+    document.querySelectorAll('.gpx-snp-tznote').forEach(n => { n.textContent = '🌐 ' + snpTzFriendly(); });
+    const lbl2 = document.getElementById('gpx-snp-tz');
+    if (lbl2) lbl2.textContent = snpTzFriendly();
+    snpLog('Fuso: ' + snpTzFriendly(), 'wa');
+    log('Sniper: fuso ' + snpTzFriendly(), 10);
+    renderSniperList();
+  }
+
+  function snpVisibleEl(rootEl, selector) {
+    try {
+      const els = rootEl.querySelectorAll(selector);
+      for (const e of els) if (e.offsetParent !== null) return e;
+      return els[0] || null;
+    } catch { return null; }
+  }
+
+  function snpTargetCoords(rootEl) {
+    try {
+      const container = rootEl.closest('.js-window-main-container')
+        || rootEl.closest('.gpwindow_content')
+        || rootEl;
+      const link = container.querySelector('a.gp_island_link');
+      if (!link) return null;
+      const hash = link.href.split('#')[1];
+      if (!hash) return null;
+      const json = JSON.parse(atob(hash));
+      if (typeof json.ix === 'number' && typeof json.iy === 'number') return { x: json.ix, y: json.iy };
+      return null;
+    } catch { return null; }
+  }
+
+  function snpTravelString(seconds) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = Math.floor(seconds % 60);
+    return [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
+  }
+
+  function snpClosestTowns(tx, ty, limit = 5) {
+    const sFarol = G().GameData?.units?.attack_ship?.speed || 39;
+    const sBireme = G().GameData?.units?.bireme?.speed || 45;
+    try {
+      return Object.values(G().ITowns.towns).map(t => {
+        const dx = t.getIslandCoordinateX() - tx;
+        const dy = t.getIslandCoordinateY() - ty;
+        const dist = Math.sqrt(dx * dx + dy * dy) * 1.415;
+        return {
+          town: t,
+          dist: Math.round(dist),
+          farol: Math.round(dist / sFarol * 3600),
+          bireme: Math.round(dist / sBireme * 3600)
+        };
+      }).sort((a, b) => a.dist - b.dist).slice(0, limit);
+    } catch { return []; }
+  }
+
+  function snpRenderClosest(windowEl, targetId) {
+    try {
+      const host = windowEl.querySelector('#gpx-snp-closest-' + targetId);
+      if (!host) return;
+      const coords = snpRT.coords[targetId] || snpTargetCoords(windowEl);
+      if (!coords) return;
+      const list = snpClosestTowns(coords.x, coords.y, 5);
+      if (!list.length) { host.textContent = 'Sem cidades.'; return; }
+
+      let html = '<table><tr><th>#</th><th>Cidade</th><th>⚡ Farol</th><th>🛡️ Birreme</th></tr>';
+      list.forEach((e, i) => {
+        const bg = i % 2 === 0 ? 'rgba(0,0,0,.03)' : 'transparent';
+        html += `<tr style="background:${bg}">
+          <td style="color:#9a7a4a">${i + 1}</td>
+          <td><a onclick="window.__gpxSniper.goToTown(${e.town.id});return false;">${e.town.getName()}</a></td>
+          <td style="text-align:center">${snpTravelString(e.farol)}</td>
+          <td style="text-align:center">${snpTravelString(e.bireme)}</td>
+        </tr>`;
+      });
+      host.innerHTML = html + '</table>';
+    } catch (e) {
+      log('Sniper: painel de proximidade falhou (' + (e?.message ?? e) + ')', 10, true);
+    }
+  }
+
+  function snpGoToTown(id) {
+    try {
+      const tid = parseInt(id, 10);
+      if (!G().ITowns.towns[tid]) return;
+      G().Game.townId = tid;
+      G().$.Observer(G().GameEvents.town.town_switch).publish({ town_id: tid });
+    } catch (e) {
+      log('Sniper: falha ao mudar de cidade (' + (e?.message ?? e) + ')', 10, true);
+    }
+  }
+
+  window.__gpxSniper = {
+    goToTown: snpGoToTown,
+    cancel: (id) => cancelSnipe(id)
+  };
+
+  function snpReadComposition(scope) {
+    const out = {};
+    try {
+      scope.querySelectorAll('input.unit_input').forEach(inp => {
+        const v = parseInt(inp.value, 10);
+        if (inp.name && v > 0) out[inp.name] = v;
+      });
+    } catch (e) {
+      log('Sniper: leitura de tropas falhou (' + (e?.message ?? e) + ')', 10, true);
+    }
+    return out;
+  }
+
+  function snpParseDuration(raw) {
+    if (!raw) return null;
+    const clean = String(raw).replace('~', '').trim();
+    const parts = clean.split(':').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return null;
+    return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  }
+
+  function snpFormatDuration(total) {
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
+  }
+
+  function snpTargetName(windowEl) {
+    try {
+      const container = windowEl.closest('.js-window-main-container');
+      if (!container) return null;
+      const t = container.querySelector('.window_header') || container.querySelector('.gp_wnd_header');
+      return t ? t.textContent.trim() : null;
+    } catch { return null; }
+  }
+
+  function snpPanelNode(targetId) {
+    const panel = el('div', { class: 'gpx-snp-panel', id: 'gpx-snp-panel-' + targetId });
+    panel.append(
+      el('div', { class: 'gpx-snp-head' }, '🎯 Sniper — chegada cronometrada'),
+      el('div', { class: 'gpx-snp-row' },
+        el('input', { type: 'date', class: 'gpx-snp-date', value: snpTodayStr() }),
+        el('input', { type: 'time', class: 'gpx-snp-time', step: '1' }),
+        el('button', { class: 'gpx-go gpx-snp-go', text: 'Agendar' })
+      ),
+      el('div', { class: 'gpx-snp-tznote gpx-snp-tz', text: '🌐 ' + snpTzFriendly() }),
+      el('div', { class: 'gpx-snp-status' }),
+      el('div', { class: 'gpx-snp-sep' },
+        el('div', { style: 'font-weight:700;font-size:11px;color:#5a3a0a;margin-bottom:4px', text: '📍 Cidades mais próximas' }),
+        el('div', { class: 'gpx-snp-closest', id: 'gpx-snp-closest-' + targetId, text: 'Abre a aba Informação para ler as coordenadas.' })
+      )
+    );
+
+    panel.querySelector('.gpx-snp-go').addEventListener('click', () => snpSchedule(panel, targetId));
+    return panel;
+  }
+
+  function snpOnWindow(windowEl) {
+    try {
+      if (windowEl.querySelector('.gpx-snp-panel')) return;
+      const m = (windowEl.className || '').match(/attack_support_tab_target_(\d+)/);
+      const targetId = m ? m[1] : null;
+      if (!targetId) return;
+
+      const panel = snpPanelNode(targetId);
+      windowEl.appendChild(panel);
+
+      const content = windowEl.closest('.gpwindow_content') || windowEl.parentElement;
+      const tabObs = new MutationObserver(() => {
+        if (snpRT.coords[targetId]) {
+          snpRenderClosest(windowEl, targetId);
+          tabObs.disconnect();
+          return;
+        }
+        const c = snpTargetCoords(content);
+        if (c) {
+          snpRT.coords[targetId] = c;
+          snpRenderClosest(windowEl, targetId);
+          tabObs.disconnect();
+        }
+      });
+      tabObs.observe(content, { childList: true, subtree: true });
+
+      if (snpRT.coords[targetId]) snpRenderClosest(windowEl, targetId);
+    } catch (e) {
+      log('Sniper: injeção falhou (' + (e?.message ?? e) + ')', 10, true);
+    }
+  }
+
+  function hookSniperWindow() {
+    if (snpRT.observer) return;
+    snpRT.observer = new MutationObserver(muts => {
+      for (const m of muts) {
+        for (const node of m.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          let found = null;
+          if (node.classList?.contains('attack_support_window')) found = node;
+          else if (node.querySelector) found = node.querySelector('.attack_support_window');
+          if (found) snpOnWindow(found);
+        }
+      }
+    });
+    snpRT.observer.observe(document.body, { childList: true, subtree: true });
+  }
+
+  function snpSchedule(panel, targetId) {
+    const statusEl = panel.querySelector('.gpx-snp-status');
+    const dateVal = panel.querySelector('.gpx-snp-date').value;
+    const timeVal = panel.querySelector('.gpx-snp-time').value;
+    const fail = (msg) => { statusEl.textContent = msg; statusEl.style.color = '#c0392b'; statusEl.style.fontWeight = 'normal'; };
+
+    if (!dateVal || !timeVal) return fail('Indica data e hora de chegada.');
+
+    const arrivalMs = snpWallToMs(dateVal, timeVal);
+    if (isNaN(arrivalMs)) return fail('Data/hora inválida.');
+
+    const windowEl = panel.parentElement;
+    const durEl = snpVisibleEl(windowEl, '.way_duration');
+    if (!durEl) return fail('Não encontrei o tempo de viagem — escolhe as tropas primeiro.');
+    const durSecs = snpParseDuration(durEl.textContent);
+    if (durSecs === null) return fail('Tempo de viagem ilegível: ' + durEl.textContent);
+
+    const sendAt = arrivalMs - durSecs * 1000 - CFG.sniperMargin;
+    if (sendAt <= Date.now()) {
+      return fail('Demasiado tarde — a viagem leva ' + snpFormatDuration(durSecs)
+        + ' e a chegada ficaria em ' + snpFormatTz(arrivalMs) + ' (' + snpTzFriendly() + ').');
+    }
+
+    const formEl = snpVisibleEl(windowEl, '.send_units_form');
+    const type = formEl?.dataset?.type || formEl?.getAttribute('data-type') || 'attack';
+    const scope = formEl?.closest('.town_units_wrapper') || formEl || windowEl;
+    const composition = snpReadComposition(scope);
+    if (!Object.keys(composition).length) return fail('Sem tropas selecionadas.');
+
+    let originTownId;
+    try { originTownId = G().ITowns.getCurrentTown().id; }
+    catch { return fail('Não consegui ler a cidade de origem — tenta de novo.'); }
+
+    const snipe = {
+      id: Date.now() + '_' + rnd(1000, 9999),
+      originTownId,
+      targetId,
+      targetName: snpTargetName(windowEl) || ('#' + targetId),
+      type,
+      composition,
+      sendAt,
+      arrivalAt: arrivalMs,
+      durationSeconds: durSecs,
+      status: 'pending'
+    };
+
+    state.sniper.scheduled.push(snipe);
+    save();
+    startSniper();
+    armSnipe(snipe);
+
+    const comp = Object.entries(composition).map(([u, n]) => `${n}x ${unitName(u)}`).join(', ');
+    statusEl.textContent = '✓ Agendado para chegar às ' + snpFormatTz(arrivalMs);
+    statusEl.style.color = '#1a6b2a';
+    statusEl.style.fontWeight = 'bold';
+
+    snpLog(`${snipe.targetName} (${type}) — ${comp} — envio ${snpFormatTz(sendAt)}`, 'ok');
+    log(`Sniper: agendado ${snipe.targetName} (${type}) — ${comp}`, 10);
+    renderSniperList();
+  }
+
+  function armSnipe(snipe) {
+    if (snpRT.armed[snipe.id]) clearTimeout(snpRT.armed[snipe.id]);
+    const delay = snipe.sendAt - Date.now();
+    if (delay <= 0) { fireIfPending(snipe.id); return; }
+    snpRT.armed[snipe.id] = setTimeout(() => fireIfPending(snipe.id), delay);
+  }
+
+  function armAllPending() {
+    state.sniper.scheduled.forEach(s => {
+      if (s.status === 'firing') s.status = 'pending';
+      if (s.status === 'pending') armSnipe(s);
+    });
+  }
+
+  async function sniperCheckDue() {
+    const t = Date.now();
+    const due = state.sniper.scheduled.filter(s => s.status === 'pending' && s.sendAt <= t);
+    for (const s of due) await fireIfPending(s.id);
+  }
+
+  async function fireIfPending(id) {
+    const snipe = state.sniper.scheduled.find(s => s.id === id);
+    if (!snipe || snipe.status !== 'pending') return;
+    snipe.status = 'firing';
+    if (snpRT.armed[id]) { clearTimeout(snpRT.armed[id]); delete snpRT.armed[id]; }
+    await fireSnipe(snipe);
+    save();
+    renderSniperList();
+  }
+
+  async function cancelCommand(townIdV, commandId) {
+    try {
+      const res = await gpPost('command_info', 'cancel_command', {
+        id: parseInt(commandId, 10),
+        town_id: parseInt(townIdV, 10),
+        nl_init: true
+      });
+      return !!(res && !res.error);
+    } catch (e) {
+      log('Sniper: cancelamento falhou (' + (e?.message ?? e) + ')', 10, true);
+      return false;
+    }
+  }
+
+  function existingCommandIds(originId, targetId) {
+    const ids = new Set();
+    try {
+      const models = G().MM.getModels().MovementsUnits;
+      for (const k in models) {
+        const mv = models[k]?.attributes;
+        if (!mv) continue;
+        if (String(mv.home_town_id) !== String(originId)) continue;
+        if (String(mv.target_town_id) !== String(targetId)) continue;
+        ids.add(mv.command_id ?? mv.id);
+      }
+    } catch { }
+    return ids;
+  }
+
+  async function findNewCommand(originId, targetId, known) {
+    for (let i = 0; i < 8; i++) {
+      try {
+        const models = G().MM.getModels().MovementsUnits;
+        for (const k in models) {
+          const mv = models[k]?.attributes;
+          if (!mv) continue;
+          if (String(mv.home_town_id) !== String(originId)) continue;
+          if (String(mv.target_town_id) !== String(targetId)) continue;
+          const cid = mv.command_id ?? mv.id;
+          if (known.has(cid)) continue;
+          return mv;
+        }
+      } catch { }
+      await sleep(200);
+    }
+    return null;
+  }
+
+  async function fireOnce(snipe) {
+    const data = {
+      ...snipe.composition,
+      id: parseInt(snipe.targetId, 10),
+      type: snipe.type,
+      town_id: parseInt(snipe.originTownId, 10),
+      nl_init: true
+    };
+    const known = existingCommandIds(snipe.originTownId, snipe.targetId);
+    const res = await gpPost('town_info', 'send_units', data);
+    if (!res || res.error) return { ok: false, error: res?.error ?? '?' };
+    const command = await findNewCommand(snipe.originTownId, snipe.targetId, known);
+    return { ok: true, command };
+  }
+
+  function toleranceFor(type) {
+    return type === 'support' ? { min: 0, max: 2 } : { min: -1, max: 0 };
+  }
+
+  async function waitForTroops(snipe, maxWaitMs) {
+    const start = Date.now();
+    while (Date.now() - start < maxWaitMs) {
+      try {
+        const town = G().ITowns.towns[snipe.originTownId];
+        const avail = town ? townUnits(town) : {};
+        if (Object.entries(snipe.composition).every(([u, q]) => (avail[u] || 0) >= q)) return true;
+      } catch { }
+      await sleep(500);
+    }
+    return false;
+  }
+
+  async function fireSnipe(snipe) {
+    const MAX = 30;
+    const tol = toleranceFor(snipe.type);
+
+    for (let attempt = 1; attempt <= MAX; attempt++) {
+      try {
+        const r = await fireOnce(snipe);
+
+        if (!r.ok) {
+          snipe.status = 'failed';
+          snipe.error = r.error;
+          snpLog(`${snipe.targetName}: recusado (${snipe.error})`, 'er');
+          log(`Sniper: ${snipe.targetName} recusado (${snipe.error})`, 10, true);
+          snpNotify(`${snipe.targetName} falhou: ${snipe.error}`, false);
+          return;
+        }
+
+        if (!r.command) {
+          snipe.status = 'sent';
+          snpLog(`${snipe.targetName}: enviado (comando não localizado)`, 'ok');
+          log(`Sniper: ${snipe.targetName} enviado sem confirmação de comando`, 10);
+          snpNotify(`${snipe.targetName} enviado`);
+          return;
+        }
+
+        const diff = r.command.arrival_at - Math.floor(snipe.arrivalAt / 1000);
+        snpLog(`${snipe.targetName}: tentativa ${attempt}/${MAX}, desvio ${diff}s`, '');
+
+        if (diff >= tol.min && diff <= tol.max) {
+          snipe.status = 'sent';
+          snipe.error = null;
+          snpLog(`${snipe.targetName}: dentro da tolerância (${diff}s)`, 'ok');
+          log(`Sniper: ${snipe.targetName} pontual (${diff}s)`, 10);
+          snpNotify(`${snipe.targetName} pontual (${diff}s)`);
+          return;
+        }
+
+        const cancelableUntil = r.command.cancelable_until;
+        const canCancel = cancelableUntil && (Date.now() / 1000) < cancelableUntil;
+        const travelMs = Math.max(0, r.command.arrival_at * 1000 - Date.now());
+        const leftMs = snipe.arrivalAt - Date.now();
+        const maxWait = leftMs - travelMs - 1000;
+
+        if (attempt === MAX || !canCancel || maxWait < 500) {
+          snipe.status = 'sent';
+          snpLog(`${snipe.targetName}: enviado fora da tolerância (${diff}s) após ${attempt} tentativa(s)`, 'wa');
+          log(`Sniper: ${snipe.targetName} impreciso (${diff}s)`, 10, true);
+          snpNotify(`${snipe.targetName} impreciso (${diff}s)`, false);
+          return;
+        }
+
+        await cancelCommand(snipe.originTownId, r.command.command_id);
+        snpLog(`${snipe.targetName}: cancelado, à espera das tropas`, 'wa');
+
+        const ready = await waitForTroops(snipe, maxWait);
+        if (!ready) {
+          snipe.status = 'failed';
+          snipe.error = 'tropas não regressaram a tempo';
+          snpLog(`${snipe.targetName}: tropas não regressaram a tempo`, 'er');
+          log(`Sniper: ${snipe.targetName} abortado — tropas fora`, 10, true);
+          return;
+        }
+      } catch (e) {
+        snipe.status = 'failed';
+        snipe.error = e?.message ?? String(e);
+        snpLog(`${snipe.targetName}: erro ${snipe.error}`, 'er');
+        log(`Sniper: ${snipe.targetName} erro ${snipe.error}`, 10, true);
+        return;
+      }
+    }
+  }
+
+  function cancelSnipe(id) {
+    if (snpRT.armed[id]) { clearTimeout(snpRT.armed[id]); delete snpRT.armed[id]; }
+    state.sniper.scheduled = state.sniper.scheduled.filter(s => s.id !== id);
+    save();
+    renderSniperList();
+    snpLog('Agendamento cancelado', 'wa');
+  }
+
+  function clearSniperDone() {
+    const before = state.sniper.scheduled.length;
+    state.sniper.scheduled = state.sniper.scheduled.filter(s => s.status === 'pending' || s.status === 'firing');
+    save();
+    renderSniperList();
+    snpLog(`${before - state.sniper.scheduled.length} registo(s) limpos`, 'wa');
+  }
+
+  function renderSniperList() {
+    const box = document.getElementById('gpx-snp-list');
+    if (!box) return;
+    const sorted = state.sniper.scheduled.slice().sort((a, b) => a.sendAt - b.sendAt);
+    const nextId = sorted.find(s => s.status === 'pending')?.id;
+
+    const style = {
+      pending: ['#fdf1d6', '#8a5a0a', 'pendente'],
+      firing: ['#e0e8f5', '#3a5a9a', 'a disparar'],
+      sent: ['#dff3e3', '#1a6b2a', 'enviado'],
+      failed: ['#fbe0e0', '#c0392b', 'falhou']
+    };
+
+    box.innerHTML = '';
+    if (!sorted.length) {
+      box.append(el('div', { class: 'gpx-note', text: 'Nada agendado.' }));
+      return;
+    }
+
+    sorted.forEach(s => {
+      const st = style[s.status] || ['#eee', '#555', s.status];
+      const comp = Object.entries(s.composition || {}).map(([u, n]) => `${n}x ${unitName(u)}`).join(', ');
+      box.append(el('div', { class: 'gpx-snp-item' + (s.id === nextId ? ' next' : '') },
+        el('div', {},
+          el('div', { style: 'font-weight:700;color:#3a2a0a', text: `${s.type === 'attack' ? '⚔️' : '🛡️'} ${s.targetName}` }),
+          el('div', { style: 'color:#6a5a3a;margin-top:1px', text: comp }),
+          el('div', { style: 'color:#8a7a5a;font-size:10.5px;margin-top:2px', text: `chegada ${snpFormatTz(s.arrivalAt)}` })
+        ),
+        el('div', { style: 'text-align:right;white-space:nowrap' },
+          el('span', { class: 'gpx-snp-badge', style: `background:${st[0]};color:${st[1]}`, text: st[2] }),
+          s.status === 'pending'
+            ? el('span', { class: 'gpx-snp-x', text: '✕', title: 'Cancelar', onclick: () => cancelSnipe(s.id) })
+            : null
+        )
+      ));
+    });
+  }
+
+  function startSniper() {
+    hookSniperWindow();
+    if (snpRT.running) return;
+    snpRT.running = true;
+    state.enabled.sniper = true;
+    save();
+    timers.sniper = setInterval(sniperCheckDue, 5000);
+    armAllPending();
+    snpLog('Motor ligado', 'ok');
+    log('Sniper ligado', 10);
+    setPill();
+  }
+
+  function stopSniper() {
+    snpRT.running = false;
+    clearInterval(timers.sniper);
+    Object.values(snpRT.armed).forEach(t => clearTimeout(t));
+    snpRT.armed = {};
+    snpLog('Motor parado', 'wa');
+    log('Sniper parado', 10);
+  }
+
+  /* ---- discord (motor) ---- */
+
+  const dcRT = { active: false, busy: false, guardian: null, bound: null, notified: new Set(), sent: 0, last: '' };
+
+  function dcLog(msg, cls = '') {
+    const box = document.getElementById('gpx-dc-log');
+    if (!box) return;
+    box.prepend(el('div', { class: cls, text: `[${now()}] ${msg}` }));
+    while (box.children.length > 25) box.lastChild.remove();
+  }
+
+  function dcSetStatus(text, color = '#5c4a2a') {
+    const box = document.getElementById('gpx-dc-status');
+    if (!box) return;
+    box.textContent = text;
+    box.style.color = color;
+  }
+
+  function dcTownName(id) {
+    try { return G().ITowns.towns[id]?.getName?.() || ('#' + id); } catch { return '#' + id; }
+  }
+
+  function dcKey(mv) { return String(mv.command_id ?? mv.id); }
+
+  function dcIncoming() {
+    const out = [];
+    try {
+      const models = G().MM.getModels().MovementsUnits;
+      if (!models) return out;
+      for (const k in models) {
+        const mv = models[k]?.attributes;
+        if (!mv) continue;
+        if (mv.type !== 'attack' && mv.type !== 'attack_with_spy') continue;
+        if (!G().ITowns?.towns?.[mv.target_town_id]) continue;
+        out.push(mv);
+      }
+    } catch { }
+    return out;
+  }
+
+  function dcFormatDuration(total) {
+    const s = Math.max(0, Math.round(total));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return [h, m, Math.floor(s % 60)].map(n => String(n).padStart(2, '0')).join(':');
+  }
+
+  async function dcResolveAttacker(homeTownId) {
+    try {
+      const res = await gpGet('town_info', 'info', {
+        id: parseInt(homeTownId, 10), town_id: townId(), nl_init: true
+      });
+      const html = res?.html || res?.plain?.html || res?.json?.plain?.html || '';
+      const m = html.match(/data-player_name="([^"]*)"/);
+      if (m?.[1]?.trim()) return m[1].trim();
+    } catch (e) {
+      dcLog('Nome do atacante falhou: ' + e.message, 'wa');
+    }
+    return null;
+  }
+
+  async function dcSendAlert(atk) {
+    const url = state.discord.webhook;
+    if (!url) return false;
+
+    const arrival = atk.arrival_at || atk.time_of_arrival || 0;
+    if (!arrival) return false;
+
+    const targetName = dcTownName(atk.target_town_id);
+    const originName = atk.town_name_origin || dcTownName(atk.home_town_id);
+    const attacker = await dcResolveAttacker(atk.home_town_id);
+    const defender = G().Game?.player_name || 'Desconhecido';
+    const remaining = arrival - Math.floor(Date.now() / 1000);
+    const isSpy = atk.type === 'attack_with_spy';
+
+    const embed = {
+      author: { name: 'GrepoPanel' },
+      title: '🚨 Ataque a caminho',
+      color: 15158332,
+      fields: [
+        { name: '⚔️ Atacante', value: '\u200b', inline: false },
+        { name: 'Jogador', value: attacker || 'Desconhecido', inline: true },
+        { name: 'Cidade', value: originName || 'Desconhecida', inline: true },
+        { name: '🛡️ Defensor', value: '\u200b', inline: false },
+        { name: 'Jogador', value: defender, inline: true },
+        { name: 'Cidade', value: targetName, inline: true },
+        { name: '\u200b', value: '\u200b', inline: false },
+        { name: '⚔️ Tipo', value: isSpy ? 'Ataque com espião' : 'Ataque normal', inline: true },
+        { name: '⏰ Chegada', value: new Date(arrival * 1000).toLocaleString(), inline: true },
+        { name: '⏳ Restante', value: dcFormatDuration(remaining), inline: true }
+      ],
+      footer: { text: 'GrepoPanel · alertas de ataque' },
+      timestamp: new Date().toISOString()
+    };
+
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ embeds: [embed] })
+      });
+      if (!res.ok) {
+        dcLog(`${targetName}: webhook devolveu ${res.status}`, 'er');
+        log(`Discord: falha ${res.status} para ${targetName}`, 11, true);
+        return false;
+      }
+      dcRT.sent++;
+      dcRT.last = `${targetName} · ${now()}`;
+      dcLog(`${targetName}: alerta enviado (${attacker || 'atacante desconhecido'})`, 'ok');
+      log(`Discord: alerta enviado para ${targetName}`, 11);
+      renderDiscordStatus();
+      return true;
+    } catch (e) {
+      dcLog(`${targetName}: erro de rede (${e?.message ?? e})`, 'er');
+      log(`Discord: erro de rede (${e?.message ?? e})`, 11, true);
+      return false;
+    }
+  }
+
+  function dcAttachListener() {
+    try {
+      const col = G().MM.getModels().MovementsUnits;
+      if (!col || typeof col.on !== 'function') {
+        dcLog('Coleção de movimentos não aceita listener — só varrimento', 'wa');
+        return;
+      }
+      dcRT.bound = (model) => {
+        try {
+          const mv = model?.attributes || model;
+          if (!mv) return;
+          if (mv.type !== 'attack' && mv.type !== 'attack_with_spy') return;
+          if (!G().ITowns?.towns?.[mv.target_town_id]) return;
+          const key = dcKey(mv);
+          if (dcRT.notified.has(key)) return;
+          dcLog(`⚡ Deteção instantânea (${key})`, 'wa');
+          dcSendAlert(mv).then(ok => { if (ok) dcRT.notified.add(key); });
+        } catch (e) {
+          dcLog('Listener: ' + (e?.message ?? e), 'er');
+        }
+      };
+      col.on('add', dcRT.bound);
+      dcLog('Listener instantâneo registado', 'ok');
+    } catch (e) {
+      dcLog('Listener instantâneo indisponível: ' + (e?.message ?? e), 'wa');
+    }
+  }
+
+  function dcDetachListener() {
+    try {
+      if (!dcRT.bound) return;
+      const col = G().MM.getModels().MovementsUnits;
+      if (col && typeof col.off === 'function') col.off('add', dcRT.bound);
+    } catch { }
+    dcRT.bound = null;
+  }
+
+  async function dcTick() {
+    if (!state.discord.webhook) return;
+    if (dcRT.busy) return;
+    dcRT.busy = true;
+    try {
+      const attacks = dcIncoming();
+      const live = new Set(attacks.map(dcKey));
+      for (const id of [...dcRT.notified]) if (!live.has(id)) dcRT.notified.delete(id);
+
+      for (const atk of attacks) {
+        const key = dcKey(atk);
+        if (dcRT.notified.has(key)) continue;
+        if (await dcSendAlert(atk)) dcRT.notified.add(key);
+      }
+    } catch (e) {
+      dcLog('Varrimento: ' + (e?.message ?? e), 'er');
+    } finally {
+      dcRT.busy = false;
+      renderDiscordStatus();
+    }
+  }
+
+  function restartGuardian() {
+    if (!dcRT.active) return;
+    clearInterval(dcRT.guardian);
+    dcRT.guardian = setInterval(dcTick, Math.max(5, state.discord.guardian) * 1000);
+  }
+
+  function startDiscord() {
+    if (dcRT.active) return;
+    dcRT.active = true;
+    state.enabled.discord = true;
+    save();
+    dcAttachListener();
+    dcTick();
+    dcRT.guardian = setInterval(dcTick, Math.max(5, state.discord.guardian) * 1000);
+    dcLog('Alertas ligados', 'ok');
+    log('Discord ligado', 11);
+    dcSetStatus(state.discord.webhook ? 'A vigiar ataques.' : 'Sem webhook definido — nada será enviado.', state.discord.webhook ? '#1a6b2a' : '#8a5a0a');
+    renderDiscordStatus();
+    setPill();
+  }
+
+  function stopDiscord() {
+    dcRT.active = false;
+    clearInterval(dcRT.guardian);
+    dcRT.guardian = null;
+    dcDetachListener();
+    dcRT.notified.clear();
+    dcLog('Alertas desligados', 'wa');
+    log('Discord desligado', 11);
+    dcSetStatus('Desligado.');
+    renderDiscordStatus();
+  }
+
+  function saveWebhook() {
+    const inp = document.getElementById('gpx-dc-webhook');
+    const url = (inp?.value || '').trim();
+    state.discord.webhook = url;
+    save();
+    dcSetStatus(url ? 'Webhook guardado.' : 'Webhook limpo.', url ? '#1a6b2a' : '#8a5a0a');
+    dcLog(url ? 'Webhook guardado' : 'Webhook limpo', 'wa');
+    log(url ? 'Discord: webhook guardado' : 'Discord: webhook limpo', 11);
+  }
+
+  async function testWebhook() {
+    const url = state.discord.webhook;
+    if (!url) { dcSetStatus('Define e guarda um webhook primeiro.', '#c0392b'); return; }
+    dcSetStatus('A enviar teste…', '#5a3a0a');
+
+    const embed = {
+      title: '🔔 Teste do GrepoPanel',
+      description: 'Se leste isto no canal, o webhook está a funcionar.',
+      color: 3901635,
+      timestamp: new Date().toISOString()
+    };
+
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ embeds: [embed] })
+      });
+      if (res.ok) {
+        dcSetStatus('Teste entregue.', '#1a6b2a');
+        dcLog('Teste entregue', 'ok');
+        log('Discord: teste entregue', 11);
+      } else {
+        const txt = await res.text();
+        dcSetStatus(`Teste falhou (${res.status}).`, '#c0392b');
+        dcLog(`Teste falhou (${res.status}): ${txt.slice(0, 160)}`, 'er');
+        log(`Discord: teste falhou (${res.status})`, 11, true);
+      }
+    } catch (e) {
+      dcSetStatus('Teste falhou por erro de rede.', '#c0392b');
+      dcLog('Teste: ' + (e?.message ?? e), 'er');
+      log('Discord: teste com erro de rede', 11, true);
+    }
+  }
+
+  function renderDiscordStatus() {
+    const st = document.getElementById('gpx-dc-state');
+    const watch = document.getElementById('gpx-dc-watch');
+    const sent = document.getElementById('gpx-dc-sent');
+    const last = document.getElementById('gpx-dc-last');
+    if (!st && !watch && !sent && !last) return;
+    if (st) st.textContent = dcRT.active ? 'Activo' : 'Parado';
+    if (watch) watch.textContent = String(dcIncoming().length);
+    if (sent) sent.textContent = String(dcRT.sent);
+    if (last) last.textContent = dcRT.last || '—';
+  }
+
+  /* ---- sacrifício Ares (motor) ---- */
+
+  const aresRT = { running: false, busy: false, timer: null, ticker: null, bound: null };
+
+  function aresLog(msg, cls = '') {
+    const box = document.getElementById('gpx-ares-log');
+    if (!box) return;
+    box.prepend(el('div', { class: cls, text: `[${now()}] ${msg}` }));
+    while (box.children.length > 25) box.lastChild.remove();
+  }
+
+  function aresGods() {
+    try { return G().ITowns?.player_gods; } catch { return null; }
+  }
+
+  function aresFury() {
+    try { return aresGods()?.attributes?.fury || 0; } catch { return 0; }
+  }
+
+  function aresFavor() {
+    try { return aresGods()?.attributes?.[ARES.god + '_favor'] || 0; } catch { return 0; }
+  }
+
+  function aresSpecial(unit) {
+    try {
+      const data = G().GameData?.units?.[unit];
+      if (!data) return true;
+      if (data.is_naval) return true;
+      if (data.god_id) return true;
+      return false;
+    } catch { return true; }
+  }
+
+  function aresOwnLand(town) {
+    try {
+      const units = townUnits(town);
+      const support = townSupport(town);
+      let total = 0;
+      for (const unit of Object.keys(units)) {
+        if (unit === 'militia') continue;
+        if (aresSpecial(unit)) continue;
+        const own = Math.max(0, (units[unit] || 0) - (support[unit] || 0));
+        total += own;
+      }
+      return total;
+    } catch { return 0; }
+  }
+
+  function renderAresStatus() {
+    const st = document.getElementById('gpx-ares-state');
+    const fu = document.getElementById('gpx-ares-fury');
+    const fa = document.getElementById('gpx-ares-favor');
+    const tr = document.getElementById('gpx-ares-troops');
+    const ci = document.getElementById('gpx-ares-city');
+    if (!st && !fu && !fa && !tr && !ci) return;
+
+    const town = state.ares.townId ? G().ITowns?.towns?.[state.ares.townId] : null;
+    const troops = town ? aresOwnLand(town) : 0;
+
+    if (st) st.textContent = aresRT.running ? 'Activo' : 'Parado';
+    if (fu) fu.textContent = `${aresFury()} / ${ARES.maxFury}`;
+    if (fa) fa.textContent = String(aresFavor());
+    if (tr) {
+      tr.textContent = String(troops);
+      tr.style.color = troops >= ARES.minTroops ? '#1a6b2a' : '#b3261e';
+    }
+    if (ci) ci.textContent = town ? town.getName() : (state.ares.townId ? `#${state.ares.townId} (perdida)` : '—');
+  }
+
+  function saveAresTown() {
+    const sel = document.getElementById('gpx-ares-town');
+    const raw = (sel?.value || '').trim();
+    if (!raw) { aresLog('Escolhe uma cidade primeiro.', 'wa'); return; }
+    state.ares.townId = raw;
+    save();
+    const name = G().ITowns.towns[raw]?.getName?.() || ('#' + raw);
+    aresLog(`Cidade guardada: ${name}`, 'ok');
+    log(`Ares: cidade alvo ${name}`, 12);
+    renderAresStatus();
+  }
+
+  function aresHook() {
+    try {
+      const gods = aresGods();
+      if (!gods || typeof gods.on !== 'function') return;
+      aresRT.bound = () => { if (aresRT.running) aresTick(); };
+      gods.on('change:' + ARES.god + '_favor', aresRT.bound);
+      gods.on('change:fury', aresRT.bound);
+      aresLog('Ligado ao favor de Ares', 'ok');
+    } catch (e) {
+      aresLog('Hook do favor falhou: ' + (e?.message ?? e), 'wa');
+    }
+  }
+
+  function aresUnhook() {
+    try {
+      const gods = aresGods();
+      if (gods && aresRT.bound && typeof gods.off === 'function') {
+        gods.off('change:' + ARES.god + '_favor', aresRT.bound);
+        gods.off('change:fury', aresRT.bound);
+      }
+    } catch { }
+    aresRT.bound = null;
+  }
+
+  async function aresCast(id) {
+    try {
+      const res = await gpPost('frontend_bridge', 'execute', {
+        model_url: 'CastedPowers',
+        action_name: 'cast',
+        captcha: null,
+        arguments: { power_id: ARES.god + '_sacrifice', target_id: parseInt(id, 10) },
+        town_id: parseInt(id, 10)
+      });
+      if (res && !res.error) return { ok: true };
+      return { ok: false, reason: res?.error || 'recusado pelo servidor' };
+    } catch (e) {
+      return { ok: false, reason: 'erro de rede: ' + (e?.message ?? e) };
+    }
+  }
+
+  async function aresTick() {
+    if (aresRT.busy) return;
+    if (!state.ares.townId) return;
+    if (!gameReady()) return;
+    if (G().__multbot_captcha_active) return;
+
+    aresRT.busy = true;
+    try {
+      if (aresFury() >= ARES.maxFury) {
+        aresLog(`Fúria no máximo (${ARES.maxFury}) — a parar`, 'ok');
+        log('Ares: fúria no máximo, motor desligado', 12);
+        state.enabled.ares = false;
+        save();
+        stopAres();
+        return;
+      }
+
+      const town = G().ITowns.towns[state.ares.townId];
+      if (!town) { aresLog('Cidade alvo perdida', 'er'); return; }
+
+      renderAresStatus();
+
+      const favor = aresFavor();
+      if (favor < ARES.favorCost) return;
+
+      const troops = aresOwnLand(town);
+      if (troops < ARES.minTroops) {
+        aresLog(`${town.name}: ${troops} tropas próprias, mínimo ${ARES.minTroops}`, 'wa');
+        return;
+      }
+
+      aresLog(`${town.name}: ${favor} de favor e ${troops} tropas — a lançar`, 'wa');
+      const r = await aresCast(state.ares.townId);
+
+      if (r.ok) {
+        aresLog(`Sacrifício lançado · fúria ${aresFury()} / ${ARES.maxFury}`, 'ok');
+        log(`Ares: sacrifício em ${town.name} · fúria ${aresFury()}`, 12);
+        try { G().HumanMessage?.success(`Sacrifício a Ares · fúria ${aresFury()} / ${ARES.maxFury}`); } catch { }
+        renderAresStatus();
+      } else {
+        aresLog('Recusado: ' + r.reason, 'er');
+        log('Ares: recusado (' + r.reason + ')', 12, true);
+      }
+    } catch (e) {
+      aresLog('Erro: ' + (e?.message ?? e), 'er');
+    } finally {
+      aresRT.busy = false;
+    }
+  }
+
+  function restartAresTimer() {
+    if (!aresRT.running) return;
+    clearInterval(aresRT.timer);
+    aresRT.timer = setInterval(aresTick, Math.max(1000, state.ares.interval));
+  }
+
+  function startAres() {
+    if (aresRT.running) return;
+    if (!state.ares.townId) { aresLog('Escolhe e guarda uma cidade antes de iniciar', 'wa'); return; }
+    aresRT.running = true;
+    state.enabled.ares = true;
+    save();
+    aresHook();
+    aresTick();
+    aresRT.timer = setInterval(aresTick, Math.max(1000, state.ares.interval));
+    aresRT.ticker = setInterval(renderAresStatus, 1000);
+    aresLog('Motor ligado', 'ok');
+    log('Ares ligado', 12);
+    renderAresStatus();
+    setPill();
+  }
+
+  function stopAres() {
+    aresRT.running = false;
+    aresRT.busy = false;
+    clearInterval(aresRT.timer);
+    clearInterval(aresRT.ticker);
+    aresRT.timer = null;
+    aresRT.ticker = null;
+    aresUnhook();
+    aresLog('Motor parado', 'wa');
+    log('Ares parado', 12);
+    renderAresStatus();
+  }
+
+  /* ---- colono / navios (motor) ---- */
+
+  const colonoRT = { running: false, busy: false, stop: false, timer: null, ticker: null, last: '' };
+
+  const COLONO_UNITS = ['colonize_ship', 'small_transporter', 'big_transporter'];
+  const COLONO_LABEL = {
+    colonize_ship: 'nau(s) de colonização',
+    small_transporter: 'transporte(s) lento(s)',
+    big_transporter: 'transporte(s) rápido(s)'
+  };
+
+  function colonoLog(msg, cls = '') {
+    const box = document.getElementById('gpx-cn-log');
+    if (!box) return;
+    box.prepend(el('div', { class: cls, text: `[${now()}] ${msg}` }));
+    while (box.children.length > 25) box.lastChild.remove();
+  }
+
+  function colonoParseTownId(raw) {
+    const input = String(raw || '').trim();
+    if (!input) return null;
+    const bb = input.match(/\[town[^\]]*\](\d+)\[\/town\]/i);
+    if (bb) return bb[1];
+    for (const m of [...input.matchAll(/#([A-Za-z0-9+/=]{8,})/g)]) {
+      try { const o = JSON.parse(atob(m[1])); if (o?.id) return String(o.id); } catch { }
+    }
+    if (/^\d{3,}$/.test(input)) return input;
+    return null;
+  }
+
+  function colonoTargetText() {
+    const id = state.colono.targetTownId;
+    if (!id) return 'Nenhuma cidade alvo definida.';
+    const t = G().ITowns?.towns?.[id];
+    return t ? `✓ ${t.getName()} (#${id})` : `#${id} — não encontrada entre as tuas cidades`;
+  }
+
+  function colonoRefreshTarget() {
+    const box = document.getElementById('gpx-cn-status');
+    if (!box) return;
+    box.textContent = colonoTargetText();
+    box.style.color = state.colono.targetTownId && !G().ITowns?.towns?.[state.colono.targetTownId]
+      ? '#b3261e' : '#5a3a0a';
+  }
+
+  function saveColonoTarget() {
+    const inp = document.getElementById('gpx-cn-target');
+    const raw = (inp?.value || '').trim();
+    if (!raw) { state.colono.targetTownId = ''; save(); colonoRefreshTarget(); colonoLog('Alvo limpo', 'wa'); return; }
+    const id = colonoParseTownId(raw);
+    if (!id) {
+      const box = document.getElementById('gpx-cn-status');
+      if (box) { box.textContent = 'ID inválido — usa o número, o BBCode da cidade ou o link.'; box.style.color = '#b3261e'; }
+      return;
+    }
+    state.colono.targetTownId = id;
+    save();
+    if (inp) inp.value = id;
+    colonoRefreshTarget();
+    const t = G().ITowns?.towns?.[id];
+    colonoLog(t ? `Alvo guardado: ${t.getName()}` : `Alvo guardado: #${id} (fora das tuas cidades)`, 'ok');
+    log(`Colono: alvo ${t ? t.getName() : '#' + id}`, 13);
+    renderColonoStatus();
+  }
+
+  function colonoUnits(id) {
+    const out = { colonize_ship: 0, small_transporter: 0, big_transporter: 0 };
+    try {
+      const u = G().ITowns.towns[id].units();
+      for (const k of COLONO_UNITS) out[k] = u?.[k] ?? u?.attributes?.[k] ?? 0;
+    } catch { }
+    return out;
+  }
+
+  function colonoPayload(id) {
+    const counts = colonoUnits(id);
+    const payload = {};
+    for (const u of COLONO_UNITS) if (counts[u] > 0) payload[u] = counts[u];
+    return payload;
+  }
+
+  function colonoEligible() {
+    const target = String(state.colono.targetTownId || '');
+    try {
+      return Object.values(G().ITowns.towns).filter(t => {
+        if (String(t.id) === target) return false;
+        const c = colonoUnits(t.id);
+        return COLONO_UNITS.some(u => c[u] > 0);
+      });
+    } catch { return []; }
+  }
+
+  async function colonoWithTown(id, fn) {
+    const orig = G().Game.townId;
+    const origStr = G().Game.town_id;
+    G().Game.townId = parseInt(id, 10);
+    G().Game.town_id = parseInt(id, 10);
+    try {
+      return await fn();
+    } finally {
+      G().Game.townId = orig;
+      G().Game.town_id = origStr;
+    }
+  }
+
+  function colonoSend(fromId, toId, payload) {
+    return colonoWithTown(fromId, async () => {
+      const data = { id: parseInt(toId, 10), type: 'support', nl_init: true, ...payload };
+      const res = await gpPost('town_info', 'send_units', data);
+      if (res && !res.error) return res;
+      throw new Error(res?.error || 'envio recusado');
+    });
+  }
+
+  async function colonoRun(manual) {
+    if (colonoRT.busy) return;
+    if (!gameReady()) { if (manual) colonoLog('Jogo ainda não carregou', 'er'); return; }
+    if (G().__multbot_captcha_active) return;
+
+    const target = String(state.colono.targetTownId || '');
+    if (!target) {
+      colonoLog('Define e guarda a cidade alvo primeiro', 'wa');
+      if (manual) log('Colono: sem cidade alvo', 13, true);
+      return;
+    }
+    const targetTown = G().ITowns.towns[target];
+    if (!targetTown) {
+      colonoLog(`Cidade alvo #${target} não é tua — corrige o alvo`, 'er');
+      if (manual) log('Colono: cidade alvo inválida', 13, true);
+      return;
+    }
+
+    colonoRT.busy = true;
+    colonoRT.stop = false;
+    try {
+      const towns = colonoEligible();
+      if (!towns.length) {
+        colonoLog('Nenhuma cidade com naus ou transportes disponíveis', 'wa');
+        if (manual) log('Colono: nada para enviar', 13);
+        return;
+      }
+
+      let total = 0;
+      for (const town of towns) {
+        if (colonoRT.stop) break;
+        const payload = colonoPayload(town.id);
+        if (!Object.keys(payload).length) continue;
+        const desc = COLONO_UNITS
+          .filter(u => payload[u])
+          .map(u => `${payload[u]} ${COLONO_LABEL[u]}`)
+          .join(', ');
+
+        try {
+          await colonoSend(town.id, target, payload);
+          colonoRT.last = `${town.getName()} · ${now()}`;
+          colonoLog(`${town.getName()}: ${desc}`, 'ok');
+          log(`Colono: ${town.getName()} → ${targetTown.getName()} (${desc})`, 13);
+          total += Object.values(payload).reduce((a, b) => a + b, 0);
+        } catch (e) {
+          colonoLog(`${town.getName()}: recusado (${e?.message ?? e})`, 'er');
+          log(`Colono: ${town.getName()} falhou (${e?.message ?? e})`, 13, true);
+        }
+
+        renderColonoStatus();
+        await sleep(rnd(450, 900));
+      }
+
+      if (total) {
+        colonoLog(`Ciclo concluído: ${total} unidade(s) em apoio para ${targetTown.getName()}`, 'ok');
+        log(`Colono: ${total} unidade(s) enviadas para ${targetTown.getName()}`, 13);
+      } else if (!colonoRT.stop) {
+        colonoLog('Sem unidades para enviar', 'wa');
+      }
+    } catch (e) {
+      colonoLog('Erro no ciclo: ' + (e?.message ?? e), 'er');
+      log('Colono: erro no ciclo (' + (e?.message ?? e) + ')', 13, true);
+    } finally {
+      colonoRT.busy = false;
+      renderColonoStatus();
+    }
+  }
+
+  function restartColonoTimer() {
+    if (!colonoRT.running) return;
+    clearInterval(colonoRT.timer);
+    colonoRT.timer = setInterval(() => colonoRun(false), Math.max(1, state.colono.interval) * 60000);
+  }
+
+  function startColono() {
+    if (colonoRT.running) return;
+    if (!state.colono.targetTownId) { colonoLog('Escolhe e guarda uma cidade alvo antes de iniciar', 'wa'); return; }
+    colonoRT.running = true;
+    state.enabled.colono = true;
+    save();
+    colonoRun(false);
+    colonoRT.timer = setInterval(() => colonoRun(false), Math.max(1, state.colono.interval) * 60000);
+    colonoRT.ticker = setInterval(renderColonoStatus, 3000);
+    colonoLog('Motor ligado', 'ok');
+    log('Colono ligado', 13);
+    renderColonoStatus();
+    setPill();
+  }
+
+  function stopColono() {
+    colonoRT.running = false;
+    colonoRT.stop = true;
+    clearInterval(colonoRT.timer);
+    clearInterval(colonoRT.ticker);
+    colonoRT.timer = null;
+    colonoRT.ticker = null;
+    colonoLog('Motor parado', 'wa');
+    log('Colono parado', 13);
+    renderColonoStatus();
+  }
+
+  function renderColonoStatus() {
+    const st = document.getElementById('gpx-cn-state');
+    const eg = document.getElementById('gpx-cn-eligible');
+    const sh = document.getElementById('gpx-cn-ships');
+    const tr = document.getElementById('gpx-cn-trans');
+    const la = document.getElementById('gpx-cn-last');
+    if (!st && !eg && !sh && !tr && !la) return;
+
+    if (st) st.textContent = colonoRT.running ? 'Activo' : 'Parado';
+
+    const towns = colonoEligible();
+    if (eg) eg.textContent = String(towns.length);
+
+    let ships = 0, trans = 0;
+    towns.forEach(t => {
+      const c = colonoUnits(t.id);
+      ships += c.colonize_ship;
+      trans += c.small_transporter + c.big_transporter;
+    });
+    if (sh) sh.textContent = String(ships);
+    if (tr) tr.textContent = String(trans);
+    if (la) la.textContent = colonoRT.last || '—';
+  }
+
+  /* ---- investigação ---- */
+
+  const resRT = { active: false, busy: false, failed: new Map() };
+
+  function resLog(msg, cls = '') {
+    const box = document.getElementById('gpx-res-log');
+    if (!box) return;
+    box.prepend(el('div', { class: cls, text: `[${now()}] ${msg}` }));
+    while (box.children.length > 20) box.lastChild.remove();
+  }
+
+  function resName(key) { return RES_LABEL[key] || key; }
+
+  function addResearch(key) {
+    if (state.research.order.includes(key)) return;
+    state.research.order.push(key);
+    save();
+    renderResOrder();
+  }
+
+  function moveResearch(key, dir) {
+    const arr = state.research.order;
+    const i = arr.indexOf(key);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= arr.length) return;
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+    save();
+    renderResOrder();
+  }
+
+  function removeResearch(key) {
+    state.research.order = state.research.order.filter(k => k !== key);
+    save();
+    renderResOrder();
+  }
+
+  function renderResOrder() {
+    const box = document.getElementById('gpx-res-order');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!state.research.order.length) {
+      box.append(el('div', { class: 'gpx-note', text: 'Sem tecnologias na lista.' }));
+      return;
+    }
+    state.research.order.forEach((key, i) => {
+      box.append(el('div', { class: 'gpx-ord' },
+        el('span', { class: 'num', text: String(i + 1) }),
+        el('span', { class: 'nm', text: resName(key) }),
+        el('span', { class: 'btns' },
+          el('span', { text: '↑', onclick: () => moveResearch(key, -1) }),
+          el('span', { text: '↓', onclick: () => moveResearch(key, 1) }),
+          el('span', { text: '✕', onclick: () => removeResearch(key) })
+        )
+      ));
+    });
+  }
+
+  function renderResStatus() {
+    const box = document.getElementById('gpx-res-status');
+    if (!box) return;
+    const town = G().ITowns?.getCurrentTown?.();
+    if (!town) { box.textContent = 'Sem cidade.'; return; }
+    const done = town.researches()?.attributes || {};
+    const have = state.research.order.filter(k => done[k]);
+    const miss = state.research.order.filter(k => !done[k]);
+    box.innerHTML = '';
+    box.append(
+      el('b', { text: town.getName() }),
+      el('div', { class: 'gpx-live', text: `Feitas: ${have.map(resName).join(', ') || '-'}` }),
+      el('div', { class: 'gpx-idle', text: `Faltam: ${miss.map(resName).join(' → ') || '-'}` })
+    );
+  }
+
+  function islandHasFarmTowns(town) {
+    try {
+      const ix = town.attributes.island_x;
+      const iy = town.attributes.island_y;
+      const farms = G().MM.getOnlyCollectionByName('FarmTown')?.models ?? [];
+      return farms.some(f => f.attributes.island_x === ix && f.attributes.island_y === iy);
+    } catch { return false; }
+  }
+
+  async function doResearch(id, tech, townName) {
+    try {
+      const res = await gpPost('frontend_bridge', 'execute', {
+        model_url: 'ResearchOrder', action_name: 'research', captcha: null,
+        arguments: { id: tech }, town_id: parseInt(id, 10)
+      });
+      if (res && !res.error) {
+        const msg = `${townName}: ${resName(tech)}`;
+        log(msg, 6);
+        resLog(`✓ ${msg}`, 'ok');
+        return true;
+      }
+      resLog(`${townName}: ${resName(tech)} recusado`, 'wa');
+      return false;
+    } catch (e) {
+      resLog(`${townName}: ${resName(tech)} erro ${e.message}`, 'er');
+      return false;
+    }
+  }
+
+  async function researchNext(id) {
+    try {
+      const town = G().ITowns.towns[id];
+      if (!town) return false;
+      const buildings = town.buildings().attributes;
+      const done = town.researches().attributes;
+      const townName = town.getName();
+
+      if (!buildings.academy || buildings.academy < 1) return false;
+
+      const orders = G().MM.getModels().ResearchOrder;
+      if (orders) {
+        for (const k in orders) {
+          if (String(orders[k].attributes.town_id) === String(id)) return false;
+        }
+      }
+
+      const failed = resRT.failed.get(id) ?? new Set();
+
+      for (const tech of state.research.order) {
+        const req = G().GameData.researches?.[tech];
+        if (!req) continue;
+        if (done[tech]) continue;
+        if (failed.has(tech)) continue;
+
+        const needAcademy = req.building_dependencies?.academy ?? 1;
+        if (buildings.academy < needAcademy) continue;
+
+        const deps = req.research_dependencies ?? [];
+        if (deps.some(d => !done[d])) continue;
+
+        if (req.requires_farming_villages && !islandHasFarmTowns(town)) continue;
+
+        const res = town.resources();
+        const cost = req.resources ?? { wood: 0, stone: 0, iron: 0 };
+        if (res.wood < cost.wood || res.stone < cost.stone || res.iron < cost.iron) continue;
+
+        if (await doResearch(id, tech, townName)) return true;
+        failed.add(tech);
+        resRT.failed.set(id, failed);
+      }
+      return false;
+    } catch (e) {
+      resLog(`Erro: ${e.message}`, 'er');
+      return false;
+    }
+  }
+
+  async function researchTick(manual) {
+    if (resRT.busy) return;
+    if (!gameReady()) return log('Jogo ainda não carregou', 6, true);
+    if (G().__multbot_captcha_active) return;
+    resRT.busy = true;
+    resRT.failed.clear();
+    try {
+      let count = 0;
+      for (const id of Object.keys(G().ITowns.towns)) {
+        if (await researchNext(id)) {
+          count++;
+          await sleep(800);
+        }
+      }
+      if (count) { resLog(`${count} pesquisa(s) iniciada(s)`, 'ok'); renderResStatus(); }
+      else if (manual) resLog('Nada para investigar', 'wa');
+    } finally {
+      resRT.busy = false;
+    }
+  }
+
+  function startResearch() {
+    if (resRT.active) return;
+    resRT.active = true;
+    timers.research = setInterval(() => researchTick(), state.research.interval * 1000);
+    researchTick();
+    log('Investigação ligada', 6);
+  }
+
+  function stopResearch() {
+    resRT.active = false;
+    clearInterval(timers.research);
+    log('Investigação parada', 6);
+  }
+
+  /* ---- cultura ---- */
+
+  function celebrations(type) {
+    const models = G().MM?.getModels?.()?.Celebration;
+    if (!models) return [];
+    return Object.values(models)
+      .filter(c => c.attributes?.celebration_type === type)
+      .map(c => c.attributes?.town_id);
+  }
+
+  async function makeCelebration(type, town) {
+    try {
+      if (typeof town === 'undefined') await API.celebrateAll(type);
+      else await API.celebrate(town, type);
+    } catch (e) {
+      log(`Celebração (${type}) recusada: ${e.message}`, 2, true);
+    }
+  }
+
+  async function checkFestival() {
+    const c = state.culture;
+    const active = celebrations('party');
+    if (c.single) {
+      let max = c.maxPerCycle;
+      for (const id in G().ITowns.towns) {
+        if (active.includes(parseInt(id))) continue;
+        const t = G().ITowns.towns[id];
+        if ((t.getBuildings()?.attributes?.academy || 0) < c.festAcademy) continue;
+        const r = t.resources();
+        if (r.wood < c.festWood || r.stone < c.festStone || r.iron < c.festIron) continue;
+        await makeCelebration('party', id);
+        log(`Festa em ${t.name}`, 2);
+        await sleep(750);
+        if (--max <= 0) return;
+      }
+    } else if (active.length <= 1) {
+      await makeCelebration('party');
+      log('Festa em todas as cidades elegíveis', 2);
+    }
+  }
+
+  async function checkTriumph() {
+    const c = state.culture;
+    const kp = G().MM?.getModelByNameAndPlayerId?.('PlayerKillpoints')?.attributes;
+    if (!kp) return;
+    let available = (kp.att || 0) + (kp.def || 0) - (kp.used || 0);
+    if (available < c.minKp) return;
+
+    const active = celebrations('triumph');
+    if (c.single) {
+      let max = c.maxPerCycle;
+      for (const id in G().ITowns.towns) {
+        if (active.includes(parseInt(id))) continue;
+        await makeCelebration('triumph', id);
+        available -= c.minKp;
+        log(`Triunfo em ${G().ITowns.towns[id].name}`, 2);
+        await sleep(500);
+        if (available < c.minKp) return;
+        if (--max <= 0) return;
+      }
+    } else if (active.length <= 1) {
+      await makeCelebration('triumph');
+      log('Triunfo em todas as cidades', 2);
+    }
+  }
+
+  async function checkTheater() {
+    const c = state.culture;
+    const active = celebrations('theater');
+    if (c.single) {
+      let max = c.maxPerCycle;
+      for (const id in G().ITowns.towns) {
+        if (active.includes(parseInt(id))) continue;
+        const t = G().ITowns.towns[id];
+        if (t.getBuildings()?.attributes?.theater !== 1) continue;
+        const r = t.resources();
+        if (r.wood < c.theaWood || r.stone < c.theaStone || r.iron < c.theaIron) continue;
+        await makeCelebration('theater', id);
+        log(`Teatro em ${t.name}`, 2);
+        await sleep(500);
+        if (--max <= 0) return;
+      }
+    } else if (active.length <= 1) {
+      await makeCelebration('theater');
+      log('Teatro em todas as cidades elegíveis', 2);
+    }
+  }
+
+  async function cultureCycle(manual) {
+    if (!gameReady()) return log('Jogo ainda não carregou', 2, true);
+    if (G().__multbot_captcha_active) return log('Captcha activo — cultura em pausa', 2);
+
+    const c = state.culture;
+    const jobs = [
+      ['festival', checkFestival, 'festas'],
+      ['triumph', checkTriumph, 'triunfos'],
+      ['theater', checkTheater, 'teatros']
+    ];
+    let ran = 0;
+    for (const [key, fn, label] of jobs) {
+      if (!c[key]) continue;
+      ran++;
+      try { await fn(); }
+      catch (e) { log(`Erro ao verificar ${label}: ${e.message}`, 2, true); }
+    }
+    if (!ran) log('Nenhum tipo activo', 2, manual);
+    renderCultStatus();
+  }
+
+  function renderCultStatus() {
+    const box = document.getElementById('gpx-cult-status');
+    if (!box) return;
+    const models = G().MM?.getModels?.()?.Celebration;
+    if (!models) { box.innerHTML = '<span class="gpx-idle">Sem dados de celebrações.</span>'; return; }
+    const counts = { party: 0, theater: 0, triumph: 0 };
+    for (const k in models) {
+      const t = models[k].attributes?.celebration_type;
+      if (t in counts) counts[t]++;
+    }
+    const total = counts.party + counts.theater + counts.triumph;
+    if (!total) { box.innerHTML = '<span class="gpx-idle">Nenhuma celebração activa.</span>'; return; }
+    const parts = [];
+    if (counts.party) parts.push(`festas: ${counts.party}`);
+    if (counts.theater) parts.push(`teatros: ${counts.theater}`);
+    if (counts.triumph) parts.push(`triunfos: ${counts.triumph}`);
+    box.innerHTML = `<span class="gpx-live">${parts.join(' &nbsp;|&nbsp; ')}</span>`;
+  }
+
+  async function startCulture() {
+    const c = state.culture;
+    if (!c.festival && !c.triumph && !c.theater) { c.festival = true; save(); render(); }
+    log('Cultura ligada', 2);
+    tick('culture', c.interval, () => cultureCycle(), c.jitter);
+  }
+
+  /* ============================ CONSOLA ============================ */
+
+  function renderConsole() {
+    const c = document.getElementById('gpx-console');
+    const cnt = document.getElementById('gpx-count');
+    if (cnt) cnt.textContent = `${logs.length} de ${CFG.maxLogs}`;
+    if (!c) return;
+    const near = c.scrollTop + c.clientHeight >= c.scrollHeight - 40;
+    c.innerHTML = '';
+    logs.filter(l => !onlyProblems || l.problem).forEach(l => {
+      c.append(el('div', { class: l.problem ? 'e' : '' },
+        el('span', { class: 't', text: `[${l.t}] ` }), `[${l.type}] ${l.msg}`));
+    });
+    if (near) c.scrollTop = c.scrollHeight;
+  }
+
+  function copyLogs() {
+    const txt = logs.map(l => `[${l.t}] [${l.type}] ${l.msg}`).join('\n');
+    navigator.clipboard?.writeText(txt).then(
+      () => log('Consola copiada', 0),
+      () => log('Não foi possível copiar', 6, true)
+    );
+  }
+
+  /* ============================ UI ============================ */
+
+  let root;
+
+  function build() {
+    if (document.getElementById('gpx-panel')) return;
+    document.head.append(el('style', { text: CSS }));
+
+    root = el('div', { id: 'gpx-panel', class: state.open ? '' : 'gpx-hidden' });
+    root.style.left = state.x + 'px';
+    root.style.top = state.y + 'px';
+
+    const title = el('div', { id: 'gpx-title' });
+    title.append(el('span', { class: 'gpx-logo', text: 'GrepoPanel' }),
+      el('span', { id: 'gpx-pill', text: 'Desativado' }));
+
+    const tabs = el('div', { id: 'gpx-tabs' });
+    Object.entries(TABS).forEach(([id, t]) => {
+      tabs.append(el('div', {
+        class: 'gpx-tab' + (state.tab === id ? ' active' : ''),
+        text: t.label,
+        onclick: () => { state.tab = id; save(); render(); }
+      }));
+    });
+    title.append(tabs,
+      el('div', { class: 'gpx-btn', text: '?', title: 'Consola', onclick: () => { state.tab = 'consola'; render(); } }),
+      el('div', { class: 'gpx-btn', text: '×', title: 'Fechar', onclick: togglePanel }));
+
+    const side = el('div', { id: 'gpx-side' });
+    const main = el('div', { id: 'gpx-main' });
+    root.append(title, el('div', { id: 'gpx-body' }, side, main));
+    document.body.append(root);
+
+    const launch = el('div', { id: 'gpx-launch', text: 'G', title: 'Abrir GrepoPanel (Ctrl+Shift+B)', onclick: togglePanel });
+    document.body.append(launch);
+
+    drag(title);
+    render();
+    setPill();
+  }
+
+  function render() {
+    if (!root) return;
+    if (!TABS[state.tab]) state.tab = 'inicio';
+    root.querySelectorAll('.gpx-tab').forEach(t => {
+      t.classList.toggle('active', t.textContent === TABS[state.tab].label);
+    });
+    const side = document.getElementById('gpx-side');
+    const main = document.getElementById('gpx-main');
+    if (!side || !main) return;
+    side.innerHTML = '';
+    Object.entries(MODULES).forEach(([id, m]) => {
+      side.append(el('div', {
+        class: 'gpx-mod' + (state.module === id ? ' active' : '') + (state.enabled[id] ? ' on' : '') + (m.premium ? ' premium' : ''),
+        onclick: () => {
+          state.module = id;
+          if (state.tab !== 'inicio') state.tab = 'inicio';
+          save(); render();
+        }
+      },
+        el('div', { class: 'gpx-mname', text: m.name }),
+        el('div', { class: 'gpx-mdesc', text: m.premium ? 'Necessita subscrição premium.' : m.desc })
+      ));
+    });
+    main.innerHTML = '';
+    main.append(TABS[state.tab].pane());
+    setPill();
+  }
+
+  function setPill() {
+    const p = document.getElementById('gpx-pill');
+    if (!p) return;
+    const active = Object.values(state.enabled).some(Boolean);
+    p.textContent = active ? 'Ativo' : 'Desativado';
+    p.classList.toggle('on', active);
+  }
+
+  function togglePanel() {
+    state.open = !state.open;
+    save();
+    root.classList.toggle('gpx-hidden', !state.open);
+  }
+
+  function drag(handle) {
+    let sx, sy, ox, oy;
+    handle.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.gpx-tab,.gpx-btn')) return;
+      sx = e.clientX; sy = e.clientY;
+      ox = root.offsetLeft; oy = root.offsetTop;
+      const move = (ev) => {
+        root.style.left = Math.max(0, ox + ev.clientX - sx) + 'px';
+        root.style.top = Math.max(0, oy + ev.clientY - sy) + 'px';
+      };
+      const up = () => {
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+        state.x = root.offsetLeft; state.y = root.offsetTop; save();
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    });
+  }
+
+  /* ============================ BOOT ============================ */
+
+  function boot() {
+    if (document.getElementById('gpx-launch')) return;
+    document.addEventListener('mousedown', (e) => { buildRT.shift = e.shiftKey; });
+
+    // migrações de chaves antigas
+    if (state.enabled.quest) {
+      state.enabled.bootcamp = true;
+      delete state.enabled.quest;
+      save();
+    }
+    if (state.enabled.divine) {
+      state.enabled.caves = true;
+      delete state.enabled.divine;
+      save();
+    }
+    if (state.enabled.gold) {
+      state.enabled.sniper = true;
+      delete state.enabled.gold;
+      save();
+    }
+    if (state.enabled.market) {
+      state.enabled.discord = true;
+      delete state.enabled.market;
+      save();
+    }
+    // aba "cidades" passou a "informacao"; abas removidas caem para inicio
+    if (state.tab === 'cidades') state.tab = 'informacao';
+    if (!TABS[state.tab]) state.tab = 'inicio';
+
+    // migração do recrutamento: ids navais antigos -> ids reais do jogo
+    const ALIAS = { small_transport: 'small_transporter', big_transport: 'big_transporter' };
+    Object.values(state.recruit.towns || {}).forEach(t => {
+      for (const [o, n] of Object.entries(ALIAS)) {
+        if (t[o] === undefined) continue;
+        t[n] = (t[n] || 0) + t[o];
+        delete t[o];
+      }
+      UNIT_KEYS.forEach(u => { if (t[u] === undefined) t[u] = 0; });
+    });
+    if (!state.recruit.maxOrders) state.recruit.maxOrders = 5;
+    save();
+
+    hookSniperWindow();
+
+    const started = Date.now();
+    const id = setInterval(() => {
+      if (gameReady() || Date.now() - started > CFG.bootTimeout) {
+        clearInterval(id);
+        if (!gameReady()) return;
+        build();
+        log(`GrepoPanel ${CFG.ver} carregado`, 0);
+        if (state.enabled.farm) startFarm();
+        if (state.enabled.culture) startCulture();
+        if (state.enabled.build) startBuild();
+        if (state.enabled.recruit) startRecruit();
+        if (state.enabled.bootcamp) startBootcamp();
+        if (state.enabled.caves) startCaves();
+        if (state.enabled.sniper) startSniper();
+        if (state.enabled.discord) startDiscord();
+        if (state.enabled.ares) startAres();
+        if (state.enabled.colono) startColono();
+        if (state.enabled.research) setTimeout(startResearch, 2500);
+      }
+    }, 1000);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'b') { e.preventDefault(); togglePanel(); }
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
